@@ -1,8 +1,13 @@
 <?xml version="1.0"?>
+
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro"
        name="delilah">
 
-    <!-- Robot dimensions in meters -->
+    <!-- ====================================== -->
+    <!-- ROBOT DIMENSIONS                       -->
+    <!-- ====================================== -->
+
+    <!-- Arm dimensions in meters -->
     <xacro:property name="L0x" value="0.05"/>
     <xacro:property name="L0z" value="0.12"/>
     <xacro:property name="L1x" value="0.08"/>
@@ -13,7 +18,28 @@
     <xacro:property name="L5x" value="0.10"/>
     <xacro:property name="Lg" value="0.08"/>
 
-    <!-- Robot colors -->
+    <!-- Mobile base dimensions -->
+    <xacro:property name="base_radius" value="0.15"/>
+    <xacro:property name="base_height" value="0.04"/>
+    <xacro:property name="wheel_radius" value="0.05"/>
+    <xacro:property name="wheel_width" value="0.035"/>
+    <xacro:property name="wheel_distance" value="0.15"/>
+
+    <!-- Gripper dimensions -->
+    <xacro:property name="gripper_open_width" value="0.080"/>
+    <xacro:property name="gripper_closed_width" value="0.025"/>
+    <xacro:property name="finger_travel"
+                    value="${(gripper_open_width-gripper_closed_width)/2}"/>
+    <xacro:property name="finger_thickness" value="0.01"/>
+
+    <!-- Estimated masses in kilograms -->
+    <xacro:property name="base_mass" value="2.0"/>
+    <xacro:property name="wheel_mass" value="0.15"/>
+
+    <!-- ====================================== -->
+    <!-- MATERIALS                              -->
+    <!-- ====================================== -->
+
     <material name="black">
         <color rgba="0.12 0.12 0.12 1"/>
     </material>
@@ -26,23 +52,98 @@
         <color rgba="0.1 0.35 0.8 1"/>
     </material>
 
-    <!-- Reusable box-shaped link -->
+    <material name="acrylic">
+        <color rgba="0.70 0.78 0.82 0.65"/>
+    </material>
+
+    <material name="rubber">
+        <color rgba="0.18 0.18 0.18 1"/>
+    </material>
+
+    <!-- ====================================== -->
+    <!-- INERTIAL MACROS                        -->
+    <!-- ====================================== -->
+
+    <!-- Box inertia -->
+    <xacro:macro name="box_inertia"
+                 params="mass sx sy sz xyz">
+
+        <inertial>
+            <origin xyz="${xyz}" rpy="0 0 0"/>
+
+            <mass value="${mass}"/>
+
+            <inertia
+                ixx="${mass*(sy*sy+sz*sz)/12}"
+                ixy="0"
+                ixz="0"
+                iyy="${mass*(sx*sx+sz*sz)/12}"
+                iyz="0"
+                izz="${mass*(sx*sx+sy*sy)/12}"/>
+        </inertial>
+
+    </xacro:macro>
+
+    <!-- Cylinder inertia along local Z -->
+    <xacro:macro name="cylinder_inertia"
+                 params="mass radius length xyz rpy">
+
+        <inertial>
+            <origin xyz="${xyz}" rpy="${rpy}"/>
+
+            <mass value="${mass}"/>
+
+            <inertia
+                ixx="${mass*(3*radius*radius+length*length)/12}"
+                ixy="0"
+                ixz="0"
+                iyy="${mass*(3*radius*radius+length*length)/12}"
+                iyz="0"
+                izz="${mass*radius*radius/2}"/>
+        </inertial>
+
+    </xacro:macro>
+
+    <!-- ====================================== -->
+    <!-- LINK AND JOINT MACROS                  -->
+    <!-- ====================================== -->
+
+    <!-- Box-shaped link -->
     <xacro:macro name="box_link"
-                 params="name size xyz material">
+                 params="name sx sy sz xyz material mass">
 
         <link name="${name}">
+
             <visual>
                 <origin xyz="${xyz}" rpy="0 0 0"/>
+
                 <geometry>
-                    <box size="${size}"/>
+                    <box size="${sx} ${sy} ${sz}"/>
                 </geometry>
+
                 <material name="${material}"/>
             </visual>
+
+            <collision>
+                <origin xyz="${xyz}" rpy="0 0 0"/>
+
+                <geometry>
+                    <box size="${sx} ${sy} ${sz}"/>
+                </geometry>
+            </collision>
+
+            <xacro:box_inertia
+                mass="${mass}"
+                sx="${sx}"
+                sy="${sy}"
+                sz="${sz}"
+                xyz="${xyz}"/>
+
         </link>
 
     </xacro:macro>
 
-    <!-- Reusable fixed joint -->
+    <!-- Fixed joint -->
     <xacro:macro name="fixed_joint"
                  params="name parent child xyz">
 
@@ -54,37 +155,174 @@
 
     </xacro:macro>
 
-    <!-- Reusable revolute joint -->
+    <!-- Revolute joint -->
     <xacro:macro name="revolute_joint"
                  params="name parent child xyz axis lower upper">
 
         <joint name="${name}" type="revolute">
+
             <parent link="${parent}"/>
             <child link="${child}"/>
+
             <origin xyz="${xyz}" rpy="0 0 0"/>
+
             <axis xyz="${axis}"/>
 
-            <limit lower="${lower}"
-                   upper="${upper}"
-                   effort="20"
-                   velocity="1.5"/>
+            <limit
+                lower="${lower}"
+                upper="${upper}"
+                effort="20"
+                velocity="1.5"/>
+
+            <dynamics damping="0.1" friction="0.01"/>
+
         </joint>
 
     </xacro:macro>
 
-    <!-- Mobile robot base -->
-    <xacro:box_link
-        name="base_link"
-        size="0.30 0.25 0.08"
-        xyz="0 0 0.04"
-        material="black"/>
+    <!-- ====================================== -->
+    <!-- CIRCULAR MOBILE BASE                   -->
+    <!-- ====================================== -->
 
-    <!-- Base support -->
+    <link name="base_link">
+
+        <visual>
+            <origin xyz="0 0 0.08" rpy="0 0 0"/>
+
+            <geometry>
+                <cylinder
+                    radius="${base_radius}"
+                    length="${base_height}"/>
+            </geometry>
+
+            <material name="acrylic"/>
+        </visual>
+
+        <collision>
+            <origin xyz="0 0 0.08" rpy="0 0 0"/>
+
+            <geometry>
+                <cylinder
+                    radius="${base_radius}"
+                    length="${base_height}"/>
+            </geometry>
+        </collision>
+
+        <xacro:cylinder_inertia
+            mass="${base_mass}"
+            radius="${base_radius}"
+            length="${base_height}"
+            xyz="0 0 0.08"
+            rpy="0 0 0"/>
+
+    </link>
+
+    <!-- ====================================== -->
+    <!-- OMNIDIRECTIONAL WHEEL MACRO             -->
+    <!-- ====================================== -->
+
+    <xacro:macro name="omni_wheel" params="number angle">
+
+        <link name="wheel_${number}_link">
+
+            <!-- Main wheel body -->
+            <visual>
+                <origin xyz="0 0 0"
+                        rpy="0 ${pi/2} 0"/>
+
+                <geometry>
+                    <cylinder
+                        radius="${wheel_radius}"
+                        length="${wheel_width}"/>
+                </geometry>
+
+                <material name="rubber"/>
+            </visual>
+
+            <!-- Outer wheel hub -->
+            <visual>
+                <origin xyz="${wheel_width/2} 0 0"
+                        rpy="0 ${pi/2} 0"/>
+
+                <geometry>
+                    <cylinder radius="0.025"
+                              length="0.008"/>
+                </geometry>
+
+                <material name="gray"/>
+            </visual>
+
+            <!-- Simplified wheel collision -->
+            <collision>
+                <origin xyz="0 0 0"
+                        rpy="0 ${pi/2} 0"/>
+
+                <geometry>
+                    <cylinder
+                        radius="${wheel_radius}"
+                        length="${wheel_width}"/>
+                </geometry>
+            </collision>
+
+            <xacro:cylinder_inertia
+                mass="${wheel_mass}"
+                radius="${wheel_radius}"
+                length="${wheel_width}"
+                xyz="0 0 0"
+                rpy="0 ${pi/2} 0"/>
+
+        </link>
+
+        <!-- Continuous wheel rotation -->
+        <joint name="wheel_${number}_joint"
+               type="continuous">
+
+            <parent link="base_link"/>
+            <child link="wheel_${number}_link"/>
+
+            <origin
+                xyz="${wheel_distance*cos(angle)}
+                     ${wheel_distance*sin(angle)}
+                     ${wheel_radius}"
+                rpy="0 0 ${angle}"/>
+
+            <!-- Radial axle, tangential rolling direction -->
+            <axis xyz="-1 0 0"/>
+
+            <limit effort="10" velocity="10"/>
+
+            <dynamics damping="0.01" friction="0.01"/>
+
+        </joint>
+
+    </xacro:macro>
+
+    <!-- Wheel positions: 0, 120, and 240 degrees -->
+
+    <xacro:omni_wheel
+        number="1"
+        angle="0"/>
+
+    <xacro:omni_wheel
+        number="2"
+        angle="${2*pi/3}"/>
+
+    <xacro:omni_wheel
+        number="3"
+        angle="${4*pi/3}"/>
+
+    <!-- ====================================== -->
+    <!-- FIXED BASE SUPPORT                     -->
+    <!-- ====================================== -->
+
     <xacro:box_link
         name="link_0"
-        size="0.05 0.05 ${L0z}"
+        sx="0.05"
+        sy="0.05"
+        sz="${L0z}"
         xyz="0 0 ${-L0z/2}"
-        material="gray"/>
+        material="gray"
+        mass="0.20"/>
 
     <xacro:fixed_joint
         name="joint_0"
@@ -92,12 +330,18 @@
         child="link_0"
         xyz="${L0x} 0 ${L0z}"/>
 
-    <!-- Fixed horizontal link -->
+    <!-- ====================================== -->
+    <!-- FIXED HORIZONTAL LINK                  -->
+    <!-- ====================================== -->
+
     <xacro:box_link
         name="link_1"
-        size="${L1x} 0.045 0.045"
+        sx="${L1x}"
+        sy="0.045"
+        sz="0.045"
         xyz="${-L1x/2} 0 0"
-        material="black"/>
+        material="black"
+        mass="0.15"/>
 
     <xacro:fixed_joint
         name="joint_1"
@@ -105,30 +349,75 @@
         child="link_1"
         xyz="${L1x} 0 0"/>
 
-    <!-- Joint 2: rotation about Z -->
+    <!-- ====================================== -->
+    <!-- JOINT 2: Z-AXIS ROTATION               -->
+    <!-- ====================================== -->
+
     <link name="link_2">
+
+        <!-- Motor housing -->
         <visual>
             <geometry>
-                <cylinder radius="0.035" length="0.04"/>
+                <cylinder radius="0.035"
+                          length="0.04"/>
             </geometry>
+
             <material name="blue"/>
         </visual>
 
+        <!-- Horizontal section -->
         <visual>
             <origin xyz="${L2x/2} 0 0"/>
+
             <geometry>
                 <box size="${L2x} 0.04 0.04"/>
             </geometry>
+
             <material name="black"/>
         </visual>
 
+        <!-- Vertical section -->
         <visual>
             <origin xyz="${L2x} 0 ${L2z/2}"/>
+
             <geometry>
                 <box size="0.04 0.04 ${L2z}"/>
             </geometry>
+
             <material name="black"/>
         </visual>
+
+        <collision>
+            <geometry>
+                <cylinder radius="0.035"
+                          length="0.04"/>
+            </geometry>
+        </collision>
+
+        <collision>
+            <origin xyz="${L2x/2} 0 0"/>
+
+            <geometry>
+                <box size="${L2x} 0.04 0.04"/>
+            </geometry>
+        </collision>
+
+        <collision>
+            <origin xyz="${L2x} 0 ${L2z/2}"/>
+
+            <geometry>
+                <box size="0.04 0.04 ${L2z}"/>
+            </geometry>
+        </collision>
+
+        <!-- Approximate combined inertia -->
+        <xacro:box_inertia
+            mass="0.30"
+            sx="${L2x+0.04}"
+            sy="0.07"
+            sz="${L2z+0.04}"
+            xyz="${L2x/2} 0 ${L2z/2}"/>
+
     </link>
 
     <xacro:revolute_joint
@@ -140,12 +429,18 @@
         lower="${-pi}"
         upper="${pi}"/>
 
-    <!-- Joint 3: rotation about Y -->
+    <!-- ====================================== -->
+    <!-- JOINT 3: Y-AXIS ROTATION               -->
+    <!-- ====================================== -->
+
     <xacro:box_link
         name="link_3"
-        size="${L3x} 0.045 0.045"
+        sx="${L3x}"
+        sy="0.045"
+        sz="0.045"
         xyz="${-L3x/2} 0 0"
-        material="black"/>
+        material="black"
+        mass="0.25"/>
 
     <xacro:revolute_joint
         name="joint_3"
@@ -156,12 +451,18 @@
         lower="${-2*pi/3}"
         upper="${2*pi/3}"/>
 
-    <!-- Joint 4: rotation about Y -->
+    <!-- ====================================== -->
+    <!-- JOINT 4: Y-AXIS ROTATION               -->
+    <!-- ====================================== -->
+
     <xacro:box_link
         name="link_4"
-        size="0.045 0.045 ${L4z}"
+        sx="0.045"
+        sy="0.045"
+        sz="${L4z}"
         xyz="0 0 ${L4z/2}"
-        material="gray"/>
+        material="gray"
+        mass="0.30"/>
 
     <xacro:revolute_joint
         name="joint_4"
@@ -172,12 +473,18 @@
         lower="${-2*pi/3}"
         upper="${2*pi/3}"/>
 
-    <!-- Joint 5: rotation about Y -->
+    <!-- ====================================== -->
+    <!-- JOINT 5: Y-AXIS ROTATION               -->
+    <!-- ====================================== -->
+
     <xacro:box_link
         name="link_5"
-        size="${L5x} 0.04 0.04"
+        sx="${L5x}"
+        sy="0.04"
+        sz="0.04"
         xyz="${L5x/2} 0 0"
-        material="black"/>
+        material="black"
+        mass="0.15"/>
 
     <xacro:revolute_joint
         name="joint_5"
@@ -188,23 +495,40 @@
         lower="${-2*pi/3}"
         upper="${2*pi/3}"/>
 
-    <!-- Joint 6: rotation about X -->
+    <!-- ====================================== -->
+    <!-- JOINT 6: INDEPENDENT GRIPPER ROTATION  -->
+    <!-- ====================================== -->
+
     <xacro:box_link
         name="link_6"
-        size="${Lg/2} 0.05 0.05"
+        sx="${Lg/2}"
+        sy="0.05"
+        sz="0.05"
         xyz="${Lg/4} 0 0"
-        material="gray"/>
+        material="gray"
+        mass="0.12"/>
 
-    <xacro:revolute_joint
-        name="joint_6"
-        parent="link_5"
-        child="link_6"
-        xyz="${L5x} 0 0"
-        axis="1 0 0"
-        lower="${-pi}"
-        upper="${pi}"/>
+    <!-- Continuous rotation about local X -->
+    <joint name="joint_6" type="continuous">
 
-    <!-- End-effector reference frame -->
+        <parent link="link_5"/>
+        <child link="link_6"/>
+
+        <origin xyz="${L5x} 0 0"
+                rpy="0 0 0"/>
+
+        <axis xyz="1 0 0"/>
+
+        <limit effort="20" velocity="1.5"/>
+
+        <dynamics damping="0.05" friction="0.01"/>
+
+    </joint>
+
+    <!-- ====================================== -->
+    <!-- END-EFFECTOR REFERENCE FRAME           -->
+    <!-- ====================================== -->
+
     <link name="gripper_link"/>
 
     <xacro:fixed_joint
@@ -213,38 +537,78 @@
         child="gripper_link"
         xyz="${Lg} 0 0"/>
 
-    <!-- Left gripper finger -->
+    <!-- ====================================== -->
+    <!-- LEFT GRIPPER FINGER                    -->
+    <!-- ====================================== -->
+
     <xacro:box_link
         name="left_finger"
-        size="0.04 0.01 0.02"
+        sx="0.04"
+        sy="${finger_thickness}"
+        sz="0.02"
         xyz="-0.02 0 0"
-        material="black"/>
+        material="black"
+        mass="0.025"/>
 
-    <joint name="left_finger_joint" type="prismatic">
+    <joint name="left_finger_joint"
+           type="prismatic">
+
         <parent link="gripper_link"/>
         <child link="left_finger"/>
-        <origin xyz="0 0.0125 0"/>
+
+        <origin
+            xyz="0 ${(gripper_closed_width+finger_thickness)/2} 0"/>
+
         <axis xyz="0 1 0"/>
-        <limit lower="0" upper="0.0275"
-               effort="10" velocity="0.1"/>
+
+        <limit
+            lower="0"
+            upper="${finger_travel}"
+            effort="10"
+            velocity="0.1"/>
+
+        <dynamics damping="0.05" friction="0.01"/>
+
     </joint>
 
-    <!-- Right gripper finger -->
+    <!-- ====================================== -->
+    <!-- RIGHT GRIPPER FINGER                   -->
+    <!-- ====================================== -->
+
     <xacro:box_link
         name="right_finger"
-        size="0.04 0.01 0.02"
+        sx="0.04"
+        sy="${finger_thickness}"
+        sz="0.02"
         xyz="-0.02 0 0"
-        material="black"/>
+        material="black"
+        mass="0.025"/>
 
-    <joint name="right_finger_joint" type="prismatic">
+    <joint name="right_finger_joint"
+           type="prismatic">
+
         <parent link="gripper_link"/>
         <child link="right_finger"/>
-        <origin xyz="0 -0.0125 0"/>
+
+        <origin
+            xyz="0 ${-(gripper_closed_width+finger_thickness)/2} 0"/>
+
         <axis xyz="0 -1 0"/>
-        <limit lower="0" upper="0.0275"
-               effort="10" velocity="0.1"/>
-        <mimic joint="left_finger_joint"
-               multiplier="1" offset="0"/>
+
+        <limit
+            lower="0"
+            upper="${finger_travel}"
+            effort="10"
+            velocity="0.1"/>
+
+        <!-- Both fingers use the same claw motor -->
+        <mimic
+            joint="left_finger_joint"
+            multiplier="1"
+            offset="0"/>
+
+        <dynamics damping="0.05" friction="0.01"/>
+
     </joint>
 
 </robot>
