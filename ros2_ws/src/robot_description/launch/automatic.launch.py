@@ -42,16 +42,26 @@ def generate_launch_description():
         output="screen"
     )
 
-    # Start RViz2
-    rviz = Node(
-        package="rviz2",
-        executable="rviz2",
+    # Start odometry TF broadcaster
+    odom_tf_broadcaster = Node(
+        package="arm_control",
+        executable="odom_tf_broadcaster",
+        name="odom_tf_broadcaster",
         output="screen"
     )
 
-    # Launch all three nodes
+    # Start RViz2 with odom as the fixed frame
+    rviz = Node(
+        package="rviz2",
+        executable="rviz2",
+        output="screen",
+        arguments=["-f", "odom"]
+    )
+
+    # Launch all four nodes
     return LaunchDescription([
         robot_state_publisher,
         arm_controller,
+        odom_tf_broadcaster,
         rviz
     ])

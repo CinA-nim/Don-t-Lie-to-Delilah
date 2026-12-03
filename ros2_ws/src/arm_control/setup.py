@@ -22,9 +22,10 @@ setup(
             'pytest',
         ],
     },
-    entry_points={
-    'console_scripts': [
-        'arm_control_node = arm_control.arm_control_node:main',
-    ],
-},
+       entry_points={
+        'console_scripts': [
+            'arm_control_node = arm_control.arm_control_node:main',
+            'odom_tf_broadcaster = arm_control.odom_tf_broadcaster:main',
+        ],
+    },
 )
