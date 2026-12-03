@@ -95,3 +95,53 @@ MAX_BASE_ANGULAR_ACCELERATION = 1.0    # rad/s^2
 # Omnidirectional wheel limits
 MAX_WHEEL_VELOCITY = 10.0       # rad/s
 MAX_WHEEL_ACCELERATION = 20.0   # rad/s^2
+
+# ==========================================
+# GRIPPER CLAW PARAMETERS
+# ==========================================
+
+# Provisional gripper dimensions (m)
+GRIPPER_OPEN_WIDTH = 0.080
+GRIPPER_CLOSED_WIDTH = 0.025
+
+# Maximum displacement of each finger (m)
+GRIPPER_MAX_DISPLACEMENT = (
+    GRIPPER_OPEN_WIDTH - GRIPPER_CLOSED_WIDTH
+) / 2
+
+# Finger motion limits
+GRIPPER_MAX_VELOCITY = 0.1       # m/s
+GRIPPER_MAX_ACCELERATION = 0.2   # m/s^2
+
+# ==========================================
+# PICK-AND-PLACE PARAMETERS
+# ==========================================
+
+# Cartesian waypoint clearances (m)
+APPROACH_HEIGHT = 0.10
+LIFT_HEIGHT = 0.15
+DELIVERY_CLEARANCE = 0.15
+
+# Minimum movement durations (s)
+ARM_DURATION = 3.0
+MOBILE_DURATION = 5.0
+GRIPPER_DURATION = 1.0
+
+# Default delivery position in world coordinates (m)
+DELIVERY_POSITION = np.array([0.20, 0.25, 0.15])
+
+# Provisional mobile simulation workspace
+BASE_LOWER_LIMITS = np.array([
+    -1.0,
+    -1.0,
+    -np.pi
+])
+
+BASE_UPPER_LIMITS = np.array([
+    1.0,
+    1.0,
+    np.pi
+])
+
+# Default gripper rotation (rad)
+DEFAULT_GRIPPER_ROTATION = 0.0
