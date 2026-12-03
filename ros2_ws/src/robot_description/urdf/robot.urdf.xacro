@@ -1,0 +1,250 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro"
+       name="delilah">
+
+    <!-- Robot dimensions in meters -->
+    <xacro:property name="L0x" value="0.05"/>
+    <xacro:property name="L0z" value="0.12"/>
+    <xacro:property name="L1x" value="0.08"/>
+    <xacro:property name="L2x" value="0.04"/>
+    <xacro:property name="L2z" value="0.12"/>
+    <xacro:property name="L3x" value="0.16"/>
+    <xacro:property name="L4z" value="0.20"/>
+    <xacro:property name="L5x" value="0.10"/>
+    <xacro:property name="Lg" value="0.08"/>
+
+    <!-- Robot colors -->
+    <material name="black">
+        <color rgba="0.12 0.12 0.12 1"/>
+    </material>
+
+    <material name="gray">
+        <color rgba="0.55 0.55 0.55 1"/>
+    </material>
+
+    <material name="blue">
+        <color rgba="0.1 0.35 0.8 1"/>
+    </material>
+
+    <!-- Reusable box-shaped link -->
+    <xacro:macro name="box_link"
+                 params="name size xyz material">
+
+        <link name="${name}">
+            <visual>
+                <origin xyz="${xyz}" rpy="0 0 0"/>
+                <geometry>
+                    <box size="${size}"/>
+                </geometry>
+                <material name="${material}"/>
+            </visual>
+        </link>
+
+    </xacro:macro>
+
+    <!-- Reusable fixed joint -->
+    <xacro:macro name="fixed_joint"
+                 params="name parent child xyz">
+
+        <joint name="${name}" type="fixed">
+            <parent link="${parent}"/>
+            <child link="${child}"/>
+            <origin xyz="${xyz}" rpy="0 0 0"/>
+        </joint>
+
+    </xacro:macro>
+
+    <!-- Reusable revolute joint -->
+    <xacro:macro name="revolute_joint"
+                 params="name parent child xyz axis lower upper">
+
+        <joint name="${name}" type="revolute">
+            <parent link="${parent}"/>
+            <child link="${child}"/>
+            <origin xyz="${xyz}" rpy="0 0 0"/>
+            <axis xyz="${axis}"/>
+
+            <limit lower="${lower}"
+                   upper="${upper}"
+                   effort="20"
+                   velocity="1.5"/>
+        </joint>
+
+    </xacro:macro>
+
+    <!-- Mobile robot base -->
+    <xacro:box_link
+        name="base_link"
+        size="0.30 0.25 0.08"
+        xyz="0 0 0.04"
+        material="black"/>
+
+    <!-- Base support -->
+    <xacro:box_link
+        name="link_0"
+        size="0.05 0.05 ${L0z}"
+        xyz="0 0 ${-L0z/2}"
+        material="gray"/>
+
+    <xacro:fixed_joint
+        name="joint_0"
+        parent="base_link"
+        child="link_0"
+        xyz="${L0x} 0 ${L0z}"/>
+
+    <!-- Fixed horizontal link -->
+    <xacro:box_link
+        name="link_1"
+        size="${L1x} 0.045 0.045"
+        xyz="${-L1x/2} 0 0"
+        material="black"/>
+
+    <xacro:fixed_joint
+        name="joint_1"
+        parent="link_0"
+        child="link_1"
+        xyz="${L1x} 0 0"/>
+
+    <!-- Joint 2: rotation about Z -->
+    <link name="link_2">
+        <visual>
+            <geometry>
+                <cylinder radius="0.035" length="0.04"/>
+            </geometry>
+            <material name="blue"/>
+        </visual>
+
+        <visual>
+            <origin xyz="${L2x/2} 0 0"/>
+            <geometry>
+                <box size="${L2x} 0.04 0.04"/>
+            </geometry>
+            <material name="black"/>
+        </visual>
+
+        <visual>
+            <origin xyz="${L2x} 0 ${L2z/2}"/>
+            <geometry>
+                <box size="0.04 0.04 ${L2z}"/>
+            </geometry>
+            <material name="black"/>
+        </visual>
+    </link>
+
+    <xacro:revolute_joint
+        name="joint_2"
+        parent="link_1"
+        child="link_2"
+        xyz="0 0 0"
+        axis="0 0 1"
+        lower="${-pi}"
+        upper="${pi}"/>
+
+    <!-- Joint 3: rotation about Y -->
+    <xacro:box_link
+        name="link_3"
+        size="${L3x} 0.045 0.045"
+        xyz="${-L3x/2} 0 0"
+        material="black"/>
+
+    <xacro:revolute_joint
+        name="joint_3"
+        parent="link_2"
+        child="link_3"
+        xyz="${L2x} 0 ${L2z}"
+        axis="0 1 0"
+        lower="${-2*pi/3}"
+        upper="${2*pi/3}"/>
+
+    <!-- Joint 4: rotation about Y -->
+    <xacro:box_link
+        name="link_4"
+        size="0.045 0.045 ${L4z}"
+        xyz="0 0 ${L4z/2}"
+        material="gray"/>
+
+    <xacro:revolute_joint
+        name="joint_4"
+        parent="link_3"
+        child="link_4"
+        xyz="${-L3x} 0 0"
+        axis="0 1 0"
+        lower="${-2*pi/3}"
+        upper="${2*pi/3}"/>
+
+    <!-- Joint 5: rotation about Y -->
+    <xacro:box_link
+        name="link_5"
+        size="${L5x} 0.04 0.04"
+        xyz="${L5x/2} 0 0"
+        material="black"/>
+
+    <xacro:revolute_joint
+        name="joint_5"
+        parent="link_4"
+        child="link_5"
+        xyz="0 0 ${L4z}"
+        axis="0 1 0"
+        lower="${-2*pi/3}"
+        upper="${2*pi/3}"/>
+
+    <!-- Joint 6: rotation about X -->
+    <xacro:box_link
+        name="link_6"
+        size="${Lg/2} 0.05 0.05"
+        xyz="${Lg/4} 0 0"
+        material="gray"/>
+
+    <xacro:revolute_joint
+        name="joint_6"
+        parent="link_5"
+        child="link_6"
+        xyz="${L5x} 0 0"
+        axis="1 0 0"
+        lower="${-pi}"
+        upper="${pi}"/>
+
+    <!-- End-effector reference frame -->
+    <link name="gripper_link"/>
+
+    <xacro:fixed_joint
+        name="gripper_joint"
+        parent="link_6"
+        child="gripper_link"
+        xyz="${Lg} 0 0"/>
+
+    <!-- Left gripper finger -->
+    <xacro:box_link
+        name="left_finger"
+        size="0.04 0.01 0.02"
+        xyz="-0.02 0 0"
+        material="black"/>
+
+    <joint name="left_finger_joint" type="prismatic">
+        <parent link="gripper_link"/>
+        <child link="left_finger"/>
+        <origin xyz="0 0.0125 0"/>
+        <axis xyz="0 1 0"/>
+        <limit lower="0" upper="0.0275"
+               effort="10" velocity="0.1"/>
+    </joint>
+
+    <!-- Right gripper finger -->
+    <xacro:box_link
+        name="right_finger"
+        size="0.04 0.01 0.02"
+        xyz="-0.02 0 0"
+        material="black"/>
+
+    <joint name="right_finger_joint" type="prismatic">
+        <parent link="gripper_link"/>
+        <child link="right_finger"/>
+        <origin xyz="0 -0.0125 0"/>
+        <axis xyz="0 -1 0"/>
+        <limit lower="0" upper="0.0275"
+               effort="10" velocity="0.1"/>
+        <mimic joint="left_finger_joint"
+               multiplier="1" offset="0"/>
+    </joint>
+
+</robot>

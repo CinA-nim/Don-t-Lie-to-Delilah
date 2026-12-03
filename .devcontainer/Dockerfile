@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y \
     ros-jazzy-desktop \
     ros-dev-tools \
     python3-catkin-pkg \
-    python3-ament-package \
+    ros-jazzy-ament-package \
     python3-colcon-common-extensions \
     python3-numpy \
     python3-scipy \
