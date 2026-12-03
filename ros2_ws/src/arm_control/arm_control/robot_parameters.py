@@ -77,3 +77,21 @@ MOBILE_HOME = np.concatenate([
     BASE_HOME,
     HOME
 ])
+# ==========================================
+# TRAJECTORY MOTION LIMITS
+# ==========================================
+
+# Arm joint limits
+MAX_ACCELERATION = 3.0   # rad/s^2
+
+# Mobile base velocity limits
+MAX_BASE_LINEAR_VELOCITY = 0.25    # m/s
+MAX_BASE_ANGULAR_VELOCITY = 0.5    # rad/s
+
+# Mobile base acceleration limits
+MAX_BASE_LINEAR_ACCELERATION = 0.5    # m/s^2
+MAX_BASE_ANGULAR_ACCELERATION = 1.0    # rad/s^2
+
+# Omnidirectional wheel limits
+MAX_WHEEL_VELOCITY = 10.0       # rad/s
+MAX_WHEEL_ACCELERATION = 20.0   # rad/s^2
