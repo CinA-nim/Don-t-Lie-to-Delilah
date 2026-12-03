@@ -23,7 +23,8 @@ setup(
         ],
     },
     entry_points={
-        'console_scripts': [
-        ],
-    },
+    'console_scripts': [
+        'arm_control_node = arm_control.arm_control_node:main',
+    ],
+},
 )
