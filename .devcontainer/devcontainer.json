@@ -7,16 +7,9 @@
         "context": "."
     },
 
-    "features": {
-        "ghcr.io/devcontainers/features/common-utils:2": {
-            "username": "vscode",
-            "userUid": "automatic",
-            "userGid": "automatic",
-            "installZsh": false
-        }
-    },
-
-    "remoteUser": "vscode",
+    "remoteUser": "codespace",
+    "containerUser": "codespace",
+    "updateRemoteUserUID": true,
 
     "customizations": {
         "vscode": {

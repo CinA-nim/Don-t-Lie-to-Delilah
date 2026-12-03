@@ -45,6 +45,14 @@ RUN apt-get update && apt-get install -y \
     mesa-utils \
     && rm -rf /var/lib/apt/lists/*
 
+# Explicitly create the Codespaces user
+RUN if ! id codespace >/dev/null 2>&1; then \
+        useradd -m -s /bin/bash codespace; \
+    fi \
+    && usermod -aG sudo codespace \
+    && echo "codespace ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/codespace \
+    && chmod 0440 /etc/sudoers.d/codespace
+
 # Configure ROS 2 environment
 RUN echo 'source /opt/ros/jazzy/setup.bash' >> /etc/bash.bashrc
 
@@ -58,3 +66,6 @@ ENV LIBGL_ALWAYS_SOFTWARE=1
 ENV DEBIAN_FRONTEND=dialog
 
 WORKDIR /workspaces
+
+USER codespace
+ENV HOME=/home/codespace
