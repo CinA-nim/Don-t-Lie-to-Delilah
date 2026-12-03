@@ -2,6 +2,7 @@
 import numpy as np
 
 # Gripper parameters in meters
+# will need to change
 OPEN_WIDTH = 0.080
 CLOSED_WIDTH = 0.025
 MAX_DISPLACEMENT = 0.0275
