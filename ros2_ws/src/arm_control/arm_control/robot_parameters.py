@@ -1,24 +1,23 @@
 import numpy as np
 
-#Need to measure actual join length and update the numbers.
-# Arm dimensions (meters)
-L0x = 0.05
-L0z = 0.12
+# Arm dimensions measured in meters of robot arm
+L0x = 0.105
+L0z = 0.095
 
-L1x = 0.08
+L1x = 0.062
 
-L2x = 0.04
-L2z = 0.12
+L2x = 0.040
+L2z = 0.085
 
-L3x = 0.16
+L3x = 0.115
 
-L4z = 0.20
+L4z = 0.140
 
-L5x = 0.10
+L5x = 0.085
 
-Lg = 0.08
+Lg = 0.095
 
-# Fixed joint angles
+# Fixed joint angles (rad)
 THETA_0 = 0.0
 THETA_1 = 0.0
 
@@ -33,36 +32,54 @@ JOINT_NAMES = [
     "joint_6"
 ]
 
-# Joint limits (radians)
+#Arm Joint Limits
+# Measured minimum joint angles (rad)
 LOWER_LIMITS = np.deg2rad([
-    -180, -120, -120, -120, -180
+    -110.0,
+    -100.0,
+    -96.8,
+    -95.0,
+    -157.2
 ])
 
+# Measured maximum joint angles (rad)
 UPPER_LIMITS = np.deg2rad([
-    180, 120, 120, 120, 180
+    220.0,
+    100.0,
+    96.8,
+    95.0,
+    162.8
 ])
 
-# Arm home configuration
+# Mathematical arm home configuration (rad)
 HOME = np.zeros(DOF)
-
-# Maximum joint velocity (rad/s)
-MAX_VELOCITY = 1.5
 
 # Position tolerance (meters)
 TOLERANCE = 0.001
 
-# Claw opening parameters (meters)
-OPEN_WIDTH = 0.080
-CLOSED_WIDTH = 0.025
-
-# Omnidirectional mobile base
+#Omnidirectional mobile base parameters
 NUM_WHEELS = 3
 
-# Wheel dimensions (meters)
-WHEEL_RADIUS = 0.05
-BASE_RADIUS = 0.15
+# Actual wheel dimensions (meters)
+WHEEL_DIAMETER = 0.085
+WHEEL_RADIUS = WHEEL_DIAMETER / 2
+WHEEL_WIDTH = 0.045
 
-# Wheel angular placement
+# Distance from base center to each wheel center
+BASE_RADIUS = 0.140
+
+# Actual platform dimensions (meters)
+PLATFORM_DIAMETER = 0.210
+PLATFORM_RADIUS = PLATFORM_DIAMETER / 2
+
+# Reported thickness and heights
+# Thickness discrepancy still needs verification
+PLATFORM_THICKNESS = 0.057
+PLATFORM_BOTTOM_HEIGHT = 0.028
+PLATFORM_TOP_HEIGHT = 0.080
+
+# wWheel angular placement (rad)
+# Verify actual wheel mounting directions?
 WHEEL_ANGLES = np.deg2rad([
     0, 120, 240
 ])
@@ -71,17 +88,19 @@ WHEEL_ANGLES = np.deg2rad([
 BASE_HOME = np.zeros(3)
 
 # Complete mobile manipulator configuration
-MOBILE_DOF = 8
+MOBILE_DOF = DOF + 3
 
 MOBILE_HOME = np.concatenate([
     BASE_HOME,
     HOME
 ])
-# ==========================================
-# TRAJECTORY MOTION LIMITS
-# ==========================================
+
+# Provisional simulation limits
+# Must be verified before physical motor control?
+#Trajectory Motion Limits
 
 # Arm joint limits
+MAX_VELOCITY = 1.5       # rad/s
 MAX_ACCELERATION = 3.0   # rad/s^2
 
 # Mobile base velocity limits
@@ -96,28 +115,43 @@ MAX_BASE_ANGULAR_ACCELERATION = 1.0    # rad/s^2
 MAX_WHEEL_VELOCITY = 10.0       # rad/s
 MAX_WHEEL_ACCELERATION = 20.0   # rad/s^2
 
-# ==========================================
-# GRIPPER CLAW PARAMETERS
-# ==========================================
+#Gripper Claw Parameters in meeters
 
-# Provisional gripper dimensions (m)
-GRIPPER_OPEN_WIDTH = 0.080
-GRIPPER_CLOSED_WIDTH = 0.025
+# Actual measured gripper dimensions
+GRIPPER_OPEN_WIDTH = 0.150
+GRIPPER_CLOSED_WIDTH = 0.002
 
-# Maximum displacement of each finger (m)
-GRIPPER_MAX_DISPLACEMENT = (
+GRIPPER_FINGER_LENGTH = 0.060
+GRIPPER_FINGER_THICKNESS = 0.020
+GRIPPER_FINGER_HEIGHT = 0.064
+
+# Actual mechanism:
+# One stationary finger and one moving finger
+GRIPPER_MOVING_FINGERS = 1
+
+# Total change in gripper opening width (meters)
+GRIPPER_WIDTH_RANGE = (
     GRIPPER_OPEN_WIDTH - GRIPPER_CLOSED_WIDTH
-) / 2
+)
 
-# Finger motion limits
+# Temporary compatibility with existing symmetric
+# simulation code. Not physical finger displacement.
+# Update when correcting gripper.py and the URDF.
+GRIPPER_MAX_DISPLACEMENT = (
+    GRIPPER_WIDTH_RANGE / 2
+)
+
+# Backward-compatible variable names
+OPEN_WIDTH = GRIPPER_OPEN_WIDTH
+CLOSED_WIDTH = GRIPPER_CLOSED_WIDTH
+
+# Provisional simulated finger motion limits
 GRIPPER_MAX_VELOCITY = 0.1       # m/s
 GRIPPER_MAX_ACCELERATION = 0.2   # m/s^2
 
-# ==========================================
-# PICK-AND-PLACE PARAMETERS
-# ==========================================
+#Pick-and-place parameters are provisional and must be verified before physical operation.
 
-# Cartesian waypoint clearances (m)
+# Provisional Cartesian waypoint clearances (m)
 APPROACH_HEIGHT = 0.10
 LIFT_HEIGHT = 0.15
 DELIVERY_CLEARANCE = 0.15
@@ -127,8 +161,10 @@ ARM_DURATION = 3.0
 MOBILE_DURATION = 5.0
 GRIPPER_DURATION = 1.0
 
-# Default delivery position in world coordinates (m)
-DELIVERY_POSITION = np.array([0.20, 0.25, 0.15])
+# Provisional delivery position in world coordinates (m)
+DELIVERY_POSITION = np.array([
+    0.20, 0.25, 0.15
+])
 
 # Provisional mobile simulation workspace
 BASE_LOWER_LIMITS = np.array([
