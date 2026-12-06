@@ -1,0 +1,42 @@
+objects:
+  sunflower:
+    emotion: happy
+    dimensions: [0.085, 0.040, 0.154]
+    grasp_height: 0.109
+    grasp_width: 0.040
+    mass: 0.030
+    color: [0.95, 0.75, 0.10, 1.0]
+
+  tissues:
+    emotion: sad
+    dimensions: [0.055, 0.023, 0.110]
+    grasp_height: 0.070
+    grasp_width: 0.023
+    mass: 0.035
+    color: [0.90, 0.90, 0.95, 1.0]
+
+  reeses:
+    emotion: angry
+    dimensions: [0.030, 0.030, 0.017]
+    grasp_height: 0.009
+    grasp_width: 0.030
+    mass: 0.015
+    color: [0.95, 0.35, 0.05, 1.0]
+
+  dino:
+    emotion: bored
+    dimensions: [0.060, 0.045, 0.140]
+    grasp_height: 0.110
+    grasp_width: 0.043
+    mass: 0.050
+    color: [0.15, 0.45, 0.90, 1.0]
+
+aliases:
+  flower: sunflower
+  tissue: tissues
+  candy: reeses
+  toy: dino
+  happy: sunflower
+  sad: tissues
+  angry: reeses
+  bored: dino

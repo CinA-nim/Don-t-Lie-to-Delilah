@@ -1,0 +1,4 @@
+{
+    "python.defaultInterpreterPath": "/home/cindy_alamillo/miniforge3/envs/ros_mujoco/bin/python",
+    "python.terminal.activateEnvironment": true
+}

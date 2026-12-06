@@ -1,0 +1,73 @@
+robot:
+  name: Delilah
+  model: LeKiwi
+  arm_dof: 5
+  stationary_base: true
+
+joint_names:
+  - shoulder_pan
+  - shoulder_lift
+  - elbow_flex
+  - wrist_flex
+  - wrist_roll
+
+joint_points:
+  - [0.06715, 0.00000, 0.08445]
+  - [0.09775, -0.01830, 0.13665]
+  - [0.11583, -0.01680, 0.25123]
+  - [0.24876, -0.01530, 0.27995]
+  - [0.30778, 0.00480, 0.29577]
+
+joint_axes:
+  - [0.0, 0.0, -1.0]
+  - [0.0, 1.0, 0.0]
+  - [0.0, 1.0, 0.0]
+  - [0.0, 1.0, 0.0]
+  - [-0.96593, 0.0, -0.25882]
+
+joint_limits_deg:
+  - [-115.0, 115.0]
+  - [-100.0, 90.0]
+  - [-90.0, 95.0]
+  - [-100.0, 100.0]
+  - [-100.0, 160.0]
+
+home_joint_angles_deg: [0, 0, 0, 0, 0]
+
+home_fingertip: [0.41256689, 0.0048, 0.31038507]
+
+home_finger_direction: [0.96592583, 0.0, 0.25881905]
+
+home_rotation:
+  - [-0.25881905, 0.0, 0.96592583]
+  - [0.0, -1.0, 0.0]
+  - [0.96592583, 0.0, 0.25881905]
+
+home_tcp: [0.39264280, 0.0048, 0.32678723]
+
+tcp_offset: [0.021, 0.0, -0.015]
+
+base_origin_height: 0.03495
+
+model_sign: [-1, -1, -1, -1, -1]
+model_offset_deg: [0, -90, 90, 80, 270]
+
+gripper:
+  closed_percent: 0
+  open_percent: 100
+  min_width: 0.002
+  max_width: 0.150
+  finger_length: 0.060
+  finger_thickness: 0.020
+  finger_height: 0.064
+  wrist_to_grasp: 0.095
+  grasp_clearance: 0.010
+  fixed_finger_site: [-0.013, 0.0, 0.105]
+  grasp_site: [0.008, 0.0, 0.090]
+
+control:
+  dt: 0.02
+  max_velocity_deg: 45.0
+  simulator_max_velocity_deg: 180.0
+  position_tolerance: 0.003
+  ik_max_iterations: 500
