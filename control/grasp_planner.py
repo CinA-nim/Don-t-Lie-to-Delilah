@@ -105,7 +105,7 @@ class GraspPlanner:
 
         return result
 
-    def generate_candidates(self, name, config):
+    def generate_nominal_candidates(self, name, config):
         target = self.get_target(name, config)
         q_initial = self.robot.joint_angles()
 
@@ -392,6 +392,25 @@ class GraspPlanner:
         )
 
         return candidates
+
+    def generate_candidates(self, name, config):
+
+        if name == "tissues":
+
+            candidates = self.generate_nominal_candidates(
+                name, config
+            )
+
+            if candidates:
+                return candidates
+
+        from .adaptive_grasp import AdaptiveGraspPlanner
+
+        adaptive = AdaptiveGraspPlanner(self)
+
+        return adaptive.generate_candidates(
+            name, config
+        )
 
     def plan(self, name, config):
 
