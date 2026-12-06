@@ -8,13 +8,17 @@ from .forward_kinematics import (
     base_world_velocity,
     grasp_center_transformation,
     mobile_grasp_center_transformation,
-    gripper_center_offset
+    gripper_center_offset,
+    sim_forward_kinematics,
+    sim_end_effector_position,
+    sim_end_effector_orientation,
+    sim_mobile_forward_kinematics,
+    sim_mobile_end_effector_position,
+    sim_mobile_end_effector_orientation
 )
 
 
-# Validate configuration or velocity vector
 def validate_vector(vector, size, name):
-
     vector = np.asarray(vector, dtype=float)
 
     if vector.shape != (size,):
@@ -25,24 +29,19 @@ def validate_vector(vector, size, name):
     if not np.all(np.isfinite(vector)):
         raise ValueError(f"Invalid {name}.")
 
-    return vector
+    return vector.copy()
 
 
-# Validate numerical differentiation step
 def validate_epsilon(epsilon):
-
     if not np.isfinite(epsilon) or epsilon <= 0:
         raise ValueError("Epsilon must be positive.")
 
 
-# Validate gripper width
 def validate_width(width):
-
     if width is None:
         return None
 
     width = float(width)
-
     gripper_center_offset(width)
 
     return float(np.clip(
@@ -52,9 +51,7 @@ def validate_width(width):
     ))
 
 
-# Validate gripper opening velocity
 def validate_width_velocity(width, width_dot):
-
     width_dot = float(width_dot)
 
     if not np.isfinite(width_dot):
@@ -86,34 +83,25 @@ def validate_width_velocity(width, width_dot):
     return width_dot
 
 
-# Select arm reference or grasp center transformation
 def arm_transformation(q, gripper_width=None):
-
     if gripper_width is None:
-
         T, _ = forward_kinematics(q)
-
         return T
 
     return grasp_center_transformation(
-        q,
-        gripper_width
+        q, gripper_width
     )
 
 
-# Select mobile reference or grasp center transformation
 def mobile_transformation(
         q_base,
         q_arm,
         gripper_width=None):
 
     if gripper_width is None:
-
         T, _ = mobile_forward_kinematics(
-            q_base,
-            q_arm
+            q_base, q_arm
         )
-
         return T
 
     return mobile_grasp_center_transformation(
@@ -123,26 +111,18 @@ def mobile_transformation(
     )
 
 
-# Extract end-effector position
 def end_effector_position(q, gripper_width=None):
-
-    T = arm_transformation(
-        q,
-        gripper_width
-    )
+    T = arm_transformation(q, gripper_width)
 
     return T[:3, 3]
 
 
-# Extract end-effector orientation
 def end_effector_orientation(q):
-
     T, _ = forward_kinematics(q)
 
     return T[:3, :3]
 
 
-# Extract mobile end-effector position
 def mobile_end_effector_position(
         q_base,
         q_arm,
@@ -157,20 +137,15 @@ def mobile_end_effector_position(
     return T[:3, 3]
 
 
-# Extract mobile end-effector orientation
 def mobile_end_effector_orientation(q_base, q_arm):
-
     T, _ = mobile_forward_kinematics(
-        q_base,
-        q_arm
+        q_base, q_arm
     )
 
     return T[:3, :3]
 
 
-# Convert skew-symmetric matrix to angular vector
 def skew_to_vector(S):
-
     return np.array([
         S[2, 1],
         S[0, 2],
@@ -178,7 +153,8 @@ def skew_to_vector(S):
     ])
 
 
-# Calculate numerical position Jacobian
+# Numerical differentiation
+
 def numerical_position_jacobian(
         q,
         position_function,
@@ -188,10 +164,12 @@ def numerical_position_jacobian(
 
     q = np.asarray(q, dtype=float)
 
+    if q.ndim != 1 or not np.all(np.isfinite(q)):
+        raise ValueError("Invalid configuration.")
+
     J = np.zeros((3, len(q)))
 
     for i in range(len(q)):
-
         q_plus = q.copy()
         q_minus = q.copy()
 
@@ -208,7 +186,6 @@ def numerical_position_jacobian(
     return J
 
 
-# Calculate numerical geometric Jacobian
 def numerical_geometric_jacobian(
         q,
         transformation_function,
@@ -218,15 +195,15 @@ def numerical_geometric_jacobian(
 
     q = np.asarray(q, dtype=float)
 
-    # Three linear and three angular coordinates
+    if q.ndim != 1 or not np.all(np.isfinite(q)):
+        raise ValueError("Invalid configuration.")
+
     J = np.zeros((6, len(q)))
 
     T = transformation_function(q)
-
     R = T[:3, :3]
 
     for i in range(len(q)):
-
         q_plus = q.copy()
         q_minus = q.copy()
 
@@ -236,26 +213,15 @@ def numerical_geometric_jacobian(
         T_plus = transformation_function(q_plus)
         T_minus = transformation_function(q_minus)
 
-        # Linear Jacobian column
-        p_plus = T_plus[:3, 3]
-        p_minus = T_minus[:3, 3]
-
         J[:3, i] = (
-            p_plus - p_minus
+            T_plus[:3, 3] - T_minus[:3, 3]
         ) / (2 * epsilon)
-
-        # Rotation matrix derivative
-        R_plus = T_plus[:3, :3]
-        R_minus = T_minus[:3, :3]
 
         R_dot = (
-            R_plus - R_minus
+            T_plus[:3, :3] - T_minus[:3, :3]
         ) / (2 * epsilon)
 
-        # Angular velocity in the reference frame
         S = R_dot @ R.T
-
-        # Remove numerical asymmetry
         S = 0.5 * (S - S.T)
 
         J[3:, i] = skew_to_vector(S)
@@ -263,67 +229,48 @@ def numerical_geometric_jacobian(
     return J
 
 
-# Calculate arm position Jacobian (3 x 5)
+# Physical robot Jacobians
+
 def calculate_jacobian(
         q,
         epsilon=1e-6,
         gripper_width=None):
 
     q = validate_vector(
-        q,
-        DOF,
-        "arm configuration"
+        q, DOF, "arm configuration"
     )
 
-    gripper_width = validate_width(
-        gripper_width
-    )
-
-    def position(q_arm):
-
-        return end_effector_position(
-            q_arm,
-            gripper_width
-        )
+    gripper_width = validate_width(gripper_width)
 
     return numerical_position_jacobian(
         q,
-        position,
+        lambda angles: end_effector_position(
+            angles, gripper_width
+        ),
         epsilon
     )
 
 
-# Calculate arm geometric Jacobian (6 x 5)
 def calculate_geometric_jacobian(
         q,
         epsilon=1e-6,
         gripper_width=None):
 
     q = validate_vector(
-        q,
-        DOF,
-        "arm configuration"
+        q, DOF, "arm configuration"
     )
 
-    gripper_width = validate_width(
-        gripper_width
-    )
-
-    def transformation(q_arm):
-
-        return arm_transformation(
-            q_arm,
-            gripper_width
-        )
+    gripper_width = validate_width(gripper_width)
 
     return numerical_geometric_jacobian(
         q,
-        transformation,
+        lambda angles: arm_transformation(
+            angles, gripper_width
+        ),
         epsilon
     )
 
 
-# Calculate mobile position Jacobian (3 x 8)
 def calculate_mobile_jacobian(
         q_base,
         q_arm,
@@ -331,42 +278,28 @@ def calculate_mobile_jacobian(
         gripper_width=None):
 
     q_base = validate_vector(
-        q_base,
-        3,
-        "base configuration"
+        q_base, 3, "base configuration"
     )
 
     q_arm = validate_vector(
-        q_arm,
-        DOF,
-        "arm configuration"
+        q_arm, DOF, "arm configuration"
     )
 
-    gripper_width = validate_width(
-        gripper_width
-    )
+    gripper_width = validate_width(gripper_width)
 
-    q = np.concatenate([
-        q_base,
-        q_arm
-    ])
-
-    def position(q_mobile):
-
-        return mobile_end_effector_position(
-            q_mobile[:3],
-            q_mobile[3:],
-            gripper_width
-        )
+    q = np.concatenate([q_base, q_arm])
 
     return numerical_position_jacobian(
         q,
-        position,
+        lambda config: mobile_end_effector_position(
+            config[:3],
+            config[3:],
+            gripper_width
+        ),
         epsilon
     )
 
 
-# Calculate mobile geometric Jacobian (6 x 8)
 def calculate_mobile_geometric_jacobian(
         q_base,
         q_arm,
@@ -374,89 +307,60 @@ def calculate_mobile_geometric_jacobian(
         gripper_width=None):
 
     q_base = validate_vector(
-        q_base,
-        3,
-        "base configuration"
+        q_base, 3, "base configuration"
     )
 
     q_arm = validate_vector(
-        q_arm,
-        DOF,
-        "arm configuration"
+        q_arm, DOF, "arm configuration"
     )
 
-    gripper_width = validate_width(
-        gripper_width
-    )
+    gripper_width = validate_width(gripper_width)
 
-    q = np.concatenate([
-        q_base,
-        q_arm
-    ])
-
-    def transformation(q_mobile):
-
-        return mobile_transformation(
-            q_mobile[:3],
-            q_mobile[3:],
-            gripper_width
-        )
+    q = np.concatenate([q_base, q_arm])
 
     return numerical_geometric_jacobian(
         q,
-        transformation,
+        lambda config: mobile_transformation(
+            config[:3],
+            config[3:],
+            gripper_width
+        ),
         epsilon
     )
 
 
-# Calculate grasp center derivative with respect to width
 def gripper_width_jacobian(q):
-
     q = validate_vector(
-        q,
-        DOF,
-        "arm configuration"
+        q, DOF, "arm configuration"
     )
 
     R = end_effector_orientation(q)
 
-    # Single moving finger shifts the center by half
-    # the change in opening width
     return 0.5 * R[:, 1]
 
 
-# Calculate world grasp center derivative with respect to width
 def mobile_gripper_width_jacobian(q_base, q_arm):
-
     q_base = validate_vector(
-        q_base,
-        3,
-        "base configuration"
+        q_base, 3, "base configuration"
     )
 
     q_arm = validate_vector(
-        q_arm,
-        DOF,
-        "arm configuration"
+        q_arm, DOF, "arm configuration"
     )
 
     R = mobile_end_effector_orientation(
-        q_base,
-        q_arm
+        q_base, q_arm
     )
 
     return 0.5 * R[:, 1]
 
 
-# Calculate arm grasp Jacobian including width (3 x 6)
 def calculate_grasp_jacobian(
         q,
         gripper_width,
         epsilon=1e-6):
 
-    gripper_width = validate_width(
-        gripper_width
-    )
+    gripper_width = validate_width(gripper_width)
 
     if gripper_width is None:
         raise ValueError("Gripper width is required.")
@@ -469,21 +373,15 @@ def calculate_grasp_jacobian(
 
     J_width = gripper_width_jacobian(q)
 
-    return np.column_stack([
-        J_arm,
-        J_width
-    ])
+    return np.column_stack([J_arm, J_width])
 
 
-# Calculate arm grasp geometric Jacobian (6 x 6)
 def calculate_grasp_geometric_jacobian(
         q,
         gripper_width,
         epsilon=1e-6):
 
-    gripper_width = validate_width(
-        gripper_width
-    )
+    gripper_width = validate_width(gripper_width)
 
     if gripper_width is None:
         raise ValueError("Gripper width is required.")
@@ -499,22 +397,16 @@ def calculate_grasp_geometric_jacobian(
         np.zeros(3)
     ])
 
-    return np.column_stack([
-        J_arm,
-        J_width
-    ])
+    return np.column_stack([J_arm, J_width])
 
 
-# Calculate mobile grasp Jacobian including width (3 x 9)
 def calculate_mobile_grasp_jacobian(
         q_base,
         q_arm,
         gripper_width,
         epsilon=1e-6):
 
-    gripper_width = validate_width(
-        gripper_width
-    )
+    gripper_width = validate_width(gripper_width)
 
     if gripper_width is None:
         raise ValueError("Gripper width is required.")
@@ -527,26 +419,19 @@ def calculate_mobile_grasp_jacobian(
     )
 
     J_width = mobile_gripper_width_jacobian(
-        q_base,
-        q_arm
+        q_base, q_arm
     )
 
-    return np.column_stack([
-        J_mobile,
-        J_width
-    ])
+    return np.column_stack([J_mobile, J_width])
 
 
-# Calculate mobile grasp geometric Jacobian (6 x 9)
 def calculate_mobile_grasp_geometric_jacobian(
         q_base,
         q_arm,
         gripper_width,
         epsilon=1e-6):
 
-    gripper_width = validate_width(
-        gripper_width
-    )
+    gripper_width = validate_width(gripper_width)
 
     if gripper_width is None:
         raise ValueError("Gripper width is required.")
@@ -560,19 +445,16 @@ def calculate_mobile_grasp_geometric_jacobian(
 
     J_width = np.concatenate([
         mobile_gripper_width_jacobian(
-            q_base,
-            q_arm
+            q_base, q_arm
         ),
         np.zeros(3)
     ])
 
-    return np.column_stack([
-        J_mobile,
-        J_width
-    ])
+    return np.column_stack([J_mobile, J_width])
 
 
-# Calculate arm end-effector linear velocity
+# Physical robot velocity kinematics
+
 def end_effector_velocity(
         q,
         q_dot,
@@ -580,38 +462,29 @@ def end_effector_velocity(
         width_dot=0.0):
 
     q_dot = validate_vector(
-        q_dot,
-        DOF,
-        "arm velocity"
+        q_dot, DOF, "arm velocity"
     )
 
-    gripper_width = validate_width(
-        gripper_width
-    )
+    gripper_width = validate_width(gripper_width)
 
     width_dot = validate_width_velocity(
-        gripper_width,
-        width_dot
+        gripper_width, width_dot
     )
 
     J = calculate_jacobian(
-        q,
-        gripper_width=gripper_width
+        q, gripper_width=gripper_width
     )
 
     velocity = J @ q_dot
 
     if gripper_width is not None:
-
         velocity += (
-            gripper_width_jacobian(q)
-            * width_dot
+            gripper_width_jacobian(q) * width_dot
         )
 
     return velocity
 
 
-# Calculate arm end-effector linear and angular velocity
 def end_effector_twist(
         q,
         q_dot,
@@ -619,38 +492,29 @@ def end_effector_twist(
         width_dot=0.0):
 
     q_dot = validate_vector(
-        q_dot,
-        DOF,
-        "arm velocity"
+        q_dot, DOF, "arm velocity"
     )
 
-    gripper_width = validate_width(
-        gripper_width
-    )
+    gripper_width = validate_width(gripper_width)
 
     width_dot = validate_width_velocity(
-        gripper_width,
-        width_dot
+        gripper_width, width_dot
     )
 
     J = calculate_geometric_jacobian(
-        q,
-        gripper_width=gripper_width
+        q, gripper_width=gripper_width
     )
 
     twist = J @ q_dot
 
     if gripper_width is not None:
-
         twist[:3] += (
-            gripper_width_jacobian(q)
-            * width_dot
+            gripper_width_jacobian(q) * width_dot
         )
 
     return twist
 
 
-# Calculate mobile end-effector linear velocity
 def mobile_end_effector_velocity(
         q_base,
         q_arm,
@@ -660,29 +524,21 @@ def mobile_end_effector_velocity(
         width_dot=0.0):
 
     q_base_dot = validate_vector(
-        q_base_dot,
-        3,
-        "base velocity"
+        q_base_dot, 3, "base velocity"
     )
 
     q_arm_dot = validate_vector(
-        q_arm_dot,
-        DOF,
-        "arm velocity"
+        q_arm_dot, DOF, "arm velocity"
     )
 
-    gripper_width = validate_width(
-        gripper_width
-    )
+    gripper_width = validate_width(gripper_width)
 
     width_dot = validate_width_velocity(
-        gripper_width,
-        width_dot
+        gripper_width, width_dot
     )
 
     q_dot = np.concatenate([
-        q_base_dot,
-        q_arm_dot
+        q_base_dot, q_arm_dot
     ])
 
     J = calculate_mobile_jacobian(
@@ -694,18 +550,15 @@ def mobile_end_effector_velocity(
     velocity = J @ q_dot
 
     if gripper_width is not None:
-
         velocity += (
             mobile_gripper_width_jacobian(
-                q_base,
-                q_arm
+                q_base, q_arm
             ) * width_dot
         )
 
     return velocity
 
 
-# Calculate mobile linear and angular velocity
 def mobile_end_effector_twist(
         q_base,
         q_arm,
@@ -715,29 +568,21 @@ def mobile_end_effector_twist(
         width_dot=0.0):
 
     q_base_dot = validate_vector(
-        q_base_dot,
-        3,
-        "base velocity"
+        q_base_dot, 3, "base velocity"
     )
 
     q_arm_dot = validate_vector(
-        q_arm_dot,
-        DOF,
-        "arm velocity"
+        q_arm_dot, DOF, "arm velocity"
     )
 
-    gripper_width = validate_width(
-        gripper_width
-    )
+    gripper_width = validate_width(gripper_width)
 
     width_dot = validate_width_velocity(
-        gripper_width,
-        width_dot
+        gripper_width, width_dot
     )
 
     q_dot = np.concatenate([
-        q_base_dot,
-        q_arm_dot
+        q_base_dot, q_arm_dot
     ])
 
     J = calculate_mobile_geometric_jacobian(
@@ -749,18 +594,15 @@ def mobile_end_effector_twist(
     twist = J @ q_dot
 
     if gripper_width is not None:
-
         twist[:3] += (
             mobile_gripper_width_jacobian(
-                q_base,
-                q_arm
+                q_base, q_arm
             ) * width_dot
         )
 
     return twist
 
 
-# Calculate gripper twist directly from wheel velocities
 def wheel_to_end_effector_twist(
         q_base,
         q_arm,
@@ -770,8 +612,7 @@ def wheel_to_end_effector_twist(
         width_dot=0.0):
 
     q_base_dot = base_world_velocity(
-        q_base,
-        wheel_velocities
+        q_base, wheel_velocities
     )
 
     return mobile_end_effector_twist(
@@ -784,7 +625,214 @@ def wheel_to_end_effector_twist(
     )
 
 
-# Check Jacobian rank and singularity
+# MuJoCo Jacobians
+
+def sim_arm_transformation(q):
+    T, _ = sim_forward_kinematics(q)
+
+    return T
+
+
+def sim_mobile_transformation(q_base, q_arm):
+    T, _ = sim_mobile_forward_kinematics(
+        q_base, q_arm
+    )
+
+    return T
+
+
+def calculate_sim_jacobian(q, epsilon=1e-6):
+    q = validate_vector(
+        q, SIM_DOF, "simulation arm configuration"
+    )
+
+    return numerical_position_jacobian(
+        q,
+        sim_end_effector_position,
+        epsilon
+    )
+
+
+def calculate_sim_geometric_jacobian(
+        q, epsilon=1e-6):
+
+    q = validate_vector(
+        q, SIM_DOF, "simulation arm configuration"
+    )
+
+    return numerical_geometric_jacobian(
+        q,
+        sim_arm_transformation,
+        epsilon
+    )
+
+
+def calculate_sim_mobile_jacobian(
+        q_base,
+        q_arm,
+        epsilon=1e-6):
+
+    q_base = validate_vector(
+        q_base, 3, "simulation base configuration"
+    )
+
+    q_arm = validate_vector(
+        q_arm, SIM_DOF, "simulation arm configuration"
+    )
+
+    q = np.concatenate([q_base, q_arm])
+
+    return numerical_position_jacobian(
+        q,
+        lambda config: sim_mobile_end_effector_position(
+            config[:3], config[3:]
+        ),
+        epsilon
+    )
+
+
+def calculate_sim_mobile_geometric_jacobian(
+        q_base,
+        q_arm,
+        epsilon=1e-6):
+
+    q_base = validate_vector(
+        q_base, 3, "simulation base configuration"
+    )
+
+    q_arm = validate_vector(
+        q_arm, SIM_DOF, "simulation arm configuration"
+    )
+
+    q = np.concatenate([q_base, q_arm])
+
+    return numerical_geometric_jacobian(
+        q,
+        lambda config: sim_mobile_transformation(
+            config[:3], config[3:]
+        ),
+        epsilon
+    )
+
+
+# MuJoCo velocity kinematics
+
+def sim_end_effector_velocity(q, q_dot):
+    q_dot = validate_vector(
+        q_dot, SIM_DOF, "simulation arm velocity"
+    )
+
+    J = calculate_sim_jacobian(q)
+
+    return J @ q_dot
+
+
+def sim_end_effector_twist(q, q_dot):
+    q_dot = validate_vector(
+        q_dot, SIM_DOF, "simulation arm velocity"
+    )
+
+    J = calculate_sim_geometric_jacobian(q)
+
+    return J @ q_dot
+
+
+def sim_mobile_end_effector_velocity(
+        q_base,
+        q_arm,
+        q_base_dot,
+        q_arm_dot):
+
+    q_base_dot = validate_vector(
+        q_base_dot, 3, "world base velocity"
+    )
+
+    q_arm_dot = validate_vector(
+        q_arm_dot, SIM_DOF, "simulation arm velocity"
+    )
+
+    q_dot = np.concatenate([
+        q_base_dot, q_arm_dot
+    ])
+
+    J = calculate_sim_mobile_jacobian(
+        q_base, q_arm
+    )
+
+    return J @ q_dot
+
+
+def sim_mobile_end_effector_twist(
+        q_base,
+        q_arm,
+        q_base_dot,
+        q_arm_dot):
+
+    q_base_dot = validate_vector(
+        q_base_dot, 3, "world base velocity"
+    )
+
+    q_arm_dot = validate_vector(
+        q_arm_dot, SIM_DOF, "simulation arm velocity"
+    )
+
+    q_dot = np.concatenate([
+        q_base_dot, q_arm_dot
+    ])
+
+    J = calculate_sim_mobile_geometric_jacobian(
+        q_base, q_arm
+    )
+
+    return J @ q_dot
+
+
+def sim_base_body_to_world_velocity(
+        q_base,
+        body_velocity):
+
+    q_base = validate_vector(
+        q_base, 3, "simulation base configuration"
+    )
+
+    body_velocity = validate_vector(
+        body_velocity, 3, "body velocity"
+    )
+
+    psi = q_base[2]
+
+    c = np.cos(psi)
+    s = np.sin(psi)
+
+    R = np.array([
+        [c, -s, 0.0],
+        [s,  c, 0.0],
+        [0.0, 0.0, 1.0]
+    ])
+
+    return R @ body_velocity
+
+
+def sim_body_to_end_effector_twist(
+        q_base,
+        q_arm,
+        body_velocity,
+        q_arm_dot):
+
+    q_base_dot = sim_base_body_to_world_velocity(
+        q_base, body_velocity
+    )
+
+    return sim_mobile_end_effector_twist(
+        q_base,
+        q_arm,
+        q_base_dot,
+        q_arm_dot
+    )
+
+
+# Singularity and damped inverse
+
 def check_singularity(
         J,
         expected_rank=None,
@@ -792,7 +840,7 @@ def check_singularity(
 
     J = np.asarray(J, dtype=float)
 
-    if J.ndim != 2:
+    if J.ndim != 2 or min(J.shape) == 0:
         raise ValueError("Expected a Jacobian matrix.")
 
     if not np.all(np.isfinite(J)):
@@ -804,20 +852,15 @@ def check_singularity(
     if expected_rank is None:
         expected_rank = min(J.shape)
 
-    if (
-        expected_rank < 0
-        or expected_rank > min(J.shape)
-    ):
+    if expected_rank < 0 or expected_rank > min(J.shape):
         raise ValueError("Invalid expected rank.")
 
     singular_values = np.linalg.svd(
-        J,
-        compute_uv=False
+        J, compute_uv=False
     )
 
     rank = np.linalg.matrix_rank(
-        J,
-        tol=tolerance
+        J, tol=tolerance
     )
 
     singular = rank < expected_rank
@@ -825,318 +868,456 @@ def check_singularity(
     return rank, singular, singular_values
 
 
-# Test Jacobian calculations
-if __name__ == "__main__":
+def damped_pseudoinverse(J, damping=0.01):
+    J = np.asarray(J, dtype=float)
 
-    np.set_printoptions(
-        precision=6,
-        suppress=True
+    if J.ndim != 2 or min(J.shape) == 0:
+        raise ValueError("Invalid Jacobian dimensions.")
+
+    if not np.all(np.isfinite(J)):
+        raise ValueError("Invalid Jacobian values.")
+
+    if not np.isfinite(damping) or damping <= 0:
+        raise ValueError("Damping must be positive.")
+
+    U, singular_values, Vt = np.linalg.svd(
+        J, full_matrices=False
     )
+
+    gains = singular_values / (
+        singular_values**2 + damping**2
+    )
+
+    return Vt.T @ np.diag(gains) @ U.T
+
+
+def limit_vector_magnitude(vector, maximum):
+    vector = np.asarray(vector, dtype=float)
+
+    if not np.all(np.isfinite(vector)):
+        raise ValueError("Invalid vector.")
+
+    if not np.isfinite(maximum) or maximum <= 0:
+        raise ValueError("Maximum must be positive.")
+
+    magnitude = np.linalg.norm(vector)
+
+    if magnitude > maximum:
+        vector = vector * maximum / magnitude
+
+    return vector
+
+
+def sim_cartesian_inverse_velocity(
+        q,
+        desired_velocity,
+        damping=0.01,
+        max_joint_velocity=0.5,
+        lock_wrist_roll=True):
+
+    q = validate_vector(
+        q, SIM_DOF, "simulation arm configuration"
+    )
+
+    desired_velocity = validate_vector(
+        desired_velocity, 3, "Cartesian velocity"
+    )
+
+    J = calculate_sim_jacobian(q)
+
+    if lock_wrist_roll:
+        J_active = J[:, :4]
+    else:
+        J_active = J
+
+    q_dot_active = (
+        damped_pseudoinverse(J_active, damping)
+        @ desired_velocity
+    )
+
+    q_dot = np.zeros(SIM_DOF)
+
+    if lock_wrist_roll:
+        q_dot[:4] = q_dot_active
+    else:
+        q_dot[:] = q_dot_active
+
+    q_dot = limit_vector_magnitude(
+        q_dot, max_joint_velocity
+    )
+
+    for i in range(SIM_DOF):
+
+        if (
+            q[i] <= SIM_LOWER_LIMITS[i] + 1e-9
+            and q_dot[i] < 0
+        ):
+            q_dot[i] = 0.0
+
+        if (
+            q[i] >= SIM_UPPER_LIMITS[i] - 1e-9
+            and q_dot[i] > 0
+        ):
+            q_dot[i] = 0.0
+
+    return q_dot
+
+
+# Cartesian feedback correction
+
+def sim_cartesian_position_error(target, q_actual):
+    target = validate_vector(
+        target, 3, "target position"
+    )
+
+    q_actual = validate_vector(
+        q_actual, SIM_DOF, "measured arm configuration"
+    )
+
+    actual_position = sim_end_effector_position(
+        q_actual
+    )
+
+    return target - actual_position
+
+
+def sim_cartesian_correction_velocity(
+        target,
+        q_actual,
+        gain=2.0,
+        damping=0.01,
+        max_cartesian_velocity=0.03,
+        max_joint_velocity=0.5,
+        tolerance=0.001,
+        lock_wrist_roll=True):
+
+    if not np.isfinite(gain) or gain <= 0:
+        raise ValueError("Gain must be positive.")
+
+    if not np.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("Tolerance must be positive.")
+
+    error = sim_cartesian_position_error(
+        target, q_actual
+    )
+
+    error_norm = np.linalg.norm(error)
+
+    if error_norm <= tolerance:
+        return np.zeros(SIM_DOF), error_norm, True
+
+    desired_velocity = limit_vector_magnitude(
+        gain * error,
+        max_cartesian_velocity
+    )
+
+    q_dot = sim_cartesian_inverse_velocity(
+        q_actual,
+        desired_velocity,
+        damping=damping,
+        max_joint_velocity=max_joint_velocity,
+        lock_wrist_roll=lock_wrist_roll
+    )
+
+    return q_dot, error_norm, False
+
+
+def sim_cartesian_position_correction(
+        target,
+        q_actual,
+        q_command=None,
+        damping=0.01,
+        gain=0.5,
+        max_joint_step=np.deg2rad(2.0),
+        tolerance=0.001,
+        lock_wrist_roll=True):
+
+    q_actual = validate_vector(
+        q_actual, SIM_DOF, "measured arm configuration"
+    )
+
+    if q_command is None:
+        q_command = q_actual.copy()
+
+    q_command = validate_vector(
+        q_command, SIM_DOF, "commanded arm configuration"
+    )
+
+    if not np.isfinite(gain) or gain <= 0:
+        raise ValueError("Gain must be positive.")
+
+    if not np.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("Tolerance must be positive.")
+
+    if not np.isfinite(max_joint_step) or max_joint_step <= 0:
+        raise ValueError("Maximum joint step must be positive.")
+
+    if np.any(q_command < SIM_LOWER_LIMITS - 1e-9):
+        raise ValueError("Command below joint limits.")
+
+    if np.any(q_command > SIM_UPPER_LIMITS + 1e-9):
+        raise ValueError("Command above joint limits.")
+
+    error = sim_cartesian_position_error(
+        target, q_actual
+    )
+
+    error_norm = np.linalg.norm(error)
+
+    if error_norm <= tolerance:
+        return q_command, error_norm, True
+
+    J = calculate_sim_jacobian(q_actual)
+
+    if lock_wrist_roll:
+        J_active = J[:, :4]
+    else:
+        J_active = J
+
+    delta_active = gain * (
+        damped_pseudoinverse(J_active, damping)
+        @ error
+    )
+
+    delta_q = np.zeros(SIM_DOF)
+
+    if lock_wrist_roll:
+        delta_q[:4] = delta_active
+    else:
+        delta_q[:] = delta_active
+
+    delta_q = limit_vector_magnitude(
+        delta_q, max_joint_step
+    )
+
+    q_corrected = np.clip(
+        q_command + delta_q,
+        SIM_LOWER_LIMITS,
+        SIM_UPPER_LIMITS
+    )
+
+    if lock_wrist_roll:
+        q_corrected[4] = q_command[4]
+
+    return q_corrected, error_norm, False
+
+
+# Test utilities
+
+def numerical_twist(
+        q,
+        q_dot,
+        transformation_function,
+        dt=1e-6):
+
+    T_plus = transformation_function(
+        q + q_dot * dt
+    )
+
+    T_minus = transformation_function(
+        q - q_dot * dt
+    )
+
+    T_current = transformation_function(q)
+
+    velocity = (
+        T_plus[:3, 3] - T_minus[:3, 3]
+    ) / (2 * dt)
+
+    R_dot = (
+        T_plus[:3, :3] - T_minus[:3, :3]
+    ) / (2 * dt)
+
+    S = R_dot @ T_current[:3, :3].T
+    S = 0.5 * (S - S.T)
+
+    return np.concatenate([
+        velocity,
+        skew_to_vector(S)
+    ])
+
+
+def check_matrix(J, shape, expected_rank):
+    rank, singular, values = check_singularity(
+        J, expected_rank=expected_rank
+    )
+
+    print("Jacobian:")
+    print(J)
+    print("Dimensions:", J.shape)
+    print("Rank:", rank)
+    print("Singular:", singular)
+    print("Singular values:", values)
+
+    assert J.shape == shape
+    assert rank == expected_rank
+    assert not singular
+
+
+def test_passed(number):
+    print(f"TEST {number} PASSED")
+
+
+# Physical robot tests
+
+def run_physical_jacobian_tests():
 
     q_home = HOME.copy()
 
     q_test = np.deg2rad([
-        30,
-        20,
-        -30,
-        15,
-        0
+        30, 20, -30, 15, 0
     ])
 
     q_dot = np.array([
-        0.1,
-        0.2,
-        0.1,
-        0.1,
-        0.5
+        0.1, 0.2, 0.1, 0.1, 0.5
     ])
 
     q_base = np.array([
-        0.5,
-        0.3,
-        np.deg2rad(30)
+        0.5, 0.3, np.deg2rad(30)
     ])
 
     q_base_dot = np.array([
-        0.2,
-        0.1,
-        0.3
+        0.2, 0.1, 0.3
     ])
 
-    # Test 1: Home position Jacobian
+    q_mobile = np.concatenate([
+        q_base, q_test
+    ])
+
+    q_mobile_dot = np.concatenate([
+        q_base_dot, q_dot
+    ])
+
+    width = 0.040
+    width_dot = 0.020
+
+    print("\nPHYSICAL ROBOT JACOBIAN TESTS")
+
     print("\nTEST 1: HOME POSITION JACOBIAN")
 
     J_home = calculate_jacobian(q_home)
 
-    rank, singular, values = check_singularity(
-        J_home,
-        expected_rank=3
-    )
-
-    print("\nHome end-effector position (m):")
-    print(end_effector_position(q_home))
-
-    print("\nPosition Jacobian:")
-    print(J_home)
-
-    print("\nJacobian dimensions:")
-    print(J_home.shape)
-
-    print("\nJacobian rank:")
-    print(rank)
-
-    print("\nSingular configuration:")
-    print(singular)
-
-    print("\nSingular values:")
-    print(values)
-
-    expected_home_jacobian = np.array([
-        [0.0, 0.0, 0.140, 0.0, 0.0],
+    expected_home = np.array([
+        [0.0, 0.140, 0.140, 0.0, 0.0],
         [0.105, 0.0, 0.0, 0.0, 0.0],
         [0.0, -0.065, -0.180, -0.180, 0.0]
     ])
 
-    # Shoulder lift also rotates the vertical link
-    expected_home_jacobian[0, 1] = 0.140
-
-    assert J_home.shape == (3, DOF)
+    check_matrix(J_home, (3, DOF), 3)
 
     assert np.allclose(
-        J_home,
-        expected_home_jacobian,
-        atol=1e-6
+        J_home, expected_home, atol=1e-6
     )
 
-    print("\nTEST 1 PASSED")
+    test_passed(1)
 
-    # Test 2: Arm position Jacobian
     print("\nTEST 2: ARM POSITION JACOBIAN")
 
-    J_test = calculate_jacobian(q_test)
+    J_arm = calculate_jacobian(q_test)
 
-    rank, singular, values = check_singularity(
-        J_test,
-        expected_rank=3
-    )
+    check_matrix(J_arm, (3, DOF), 3)
 
-    print("\nJoint angles (degrees):")
-    print(np.rad2deg(q_test))
-
-    print("\nPosition Jacobian:")
-    print(J_test)
-
-    print("\nJacobian rank:")
-    print(rank)
-
-    print("\nSingular configuration:")
-    print(singular)
-
-    # Wrist roll does not move the axial reference
     assert np.allclose(
-        J_test[:, 4],
-        np.zeros(3),
-        atol=1e-6
+        J_arm[:, 4], np.zeros(3), atol=1e-6
     )
 
-    assert rank == 3
+    test_passed(2)
 
-    print("\nTEST 2 PASSED")
-
-    # Test 3: Arm geometric Jacobian
     print("\nTEST 3: ARM GEOMETRIC JACOBIAN")
 
-    J_geo = calculate_geometric_jacobian(
-        q_test
-    )
+    J_geo = calculate_geometric_jacobian(q_test)
 
-    rank, singular, values = check_singularity(
-        J_geo,
-        expected_rank=5
-    )
-
-    print("\nGeometric Jacobian:")
-    print(J_geo)
-
-    print("\nJacobian dimensions:")
-    print(J_geo.shape)
-
-    print("\nJacobian rank:")
-    print(rank)
-
-    print("\nRank deficient:")
-    print(singular)
-
-    assert J_geo.shape == (6, DOF)
+    check_matrix(J_geo, (6, DOF), 5)
 
     assert np.allclose(
-        J_geo[:3, :],
-        J_test,
-        atol=1e-6
+        J_geo[:3], J_arm, atol=1e-6
     )
 
-    assert rank == 5
+    test_passed(3)
 
-    print("\nTEST 3 PASSED")
-
-    # Test 4: Arm end-effector velocity
     print("\nTEST 4: ARM END-EFFECTOR VELOCITY")
 
     velocity = end_effector_velocity(
-        q_test,
-        q_dot
+        q_test, q_dot
     )
 
     twist = end_effector_twist(
-        q_test,
-        q_dot
+        q_test, q_dot
     )
 
-    print("\nJoint velocities (rad/s):")
-    print(q_dot)
-
-    print("\nLinear velocity (m/s):")
-    print(velocity)
-
-    print("\nAngular velocity (rad/s):")
-    print(twist[3:])
+    print("Linear velocity:", velocity)
+    print("Angular velocity:", twist[3:])
 
     assert np.allclose(
-        velocity,
-        twist[:3],
-        atol=1e-6
+        velocity, twist[:3], atol=1e-6
     )
 
-    print("\nTEST 4 PASSED")
+    test_passed(4)
 
-    # Test 5: Wrist rotation
     print("\nTEST 5: GRIPPER ROTATION")
 
-    q_gripper_dot = np.array([
-        0,
-        0,
-        0,
-        0,
-        1.0
+    roll_velocity = np.array([
+        0.0, 0.0, 0.0, 0.0, 1.0
     ])
 
-    gripper_twist = end_effector_twist(
-        q_test,
-        q_gripper_dot
+    roll_twist = end_effector_twist(
+        q_test, roll_velocity
     )
 
     R = end_effector_orientation(q_test)
 
-    print("\nReference linear velocity (m/s):")
-    print(gripper_twist[:3])
-
-    print("\nAngular velocity (rad/s):")
-    print(gripper_twist[3:])
+    print("Roll twist:", roll_twist)
 
     assert np.allclose(
-        gripper_twist[:3],
-        np.zeros(3),
-        atol=1e-6
-    )
-
-    assert np.isclose(
-        np.linalg.norm(gripper_twist[3:]),
-        1.0,
-        atol=1e-6
+        roll_twist[:3], np.zeros(3), atol=1e-6
     )
 
     assert np.allclose(
-        gripper_twist[3:],
-        R[:, 0],
-        atol=1e-6
+        roll_twist[3:], R[:, 0], atol=1e-6
     )
 
-    print("\nTEST 5 PASSED")
+    test_passed(5)
 
-    # Test 6: Mobile position Jacobian
     print("\nTEST 6: MOBILE POSITION JACOBIAN")
 
     J_mobile = calculate_mobile_jacobian(
-        q_base,
-        q_test
+        q_base, q_test
     )
 
-    rank, singular, values = check_singularity(
-        J_mobile,
-        expected_rank=3
+    check_matrix(
+        J_mobile, (3, MOBILE_DOF), 3
     )
 
-    print("\nMobile position Jacobian:")
-    print(J_mobile)
-
-    print("\nJacobian dimensions:")
-    print(J_mobile.shape)
-
-    print("\nJacobian rank:")
-    print(rank)
-
-    assert J_mobile.shape == (
-        3,
-        MOBILE_DOF
-    )
+    expected_translation = np.array([
+        [1.0, 0.0],
+        [0.0, 1.0],
+        [0.0, 0.0]
+    ])
 
     assert np.allclose(
         J_mobile[:, :2],
-        np.array([
-            [1, 0],
-            [0, 1],
-            [0, 0]
-        ]),
+        expected_translation,
         atol=1e-6
     )
 
-    assert rank == 3
+    test_passed(6)
 
-    print("\nTEST 6 PASSED")
-
-    # Test 7: Mobile geometric Jacobian
     print("\nTEST 7: MOBILE GEOMETRIC JACOBIAN")
 
-    J_mobile_geo = (
-        calculate_mobile_geometric_jacobian(
-            q_base,
-            q_test
-        )
+    J_mobile_geo = calculate_mobile_geometric_jacobian(
+        q_base, q_test
     )
 
-    rank, singular, values = check_singularity(
-        J_mobile_geo,
-        expected_rank=6
-    )
-
-    print("\nMobile geometric Jacobian:")
-    print(J_mobile_geo)
-
-    print("\nJacobian dimensions:")
-    print(J_mobile_geo.shape)
-
-    print("\nJacobian rank:")
-    print(rank)
-
-    print("\nRank deficient:")
-    print(singular)
-
-    assert J_mobile_geo.shape == (
-        6,
-        MOBILE_DOF
+    check_matrix(
+        J_mobile_geo, (6, MOBILE_DOF), 6
     )
 
     assert np.allclose(
-        J_mobile_geo[:3, :],
-        J_mobile,
-        atol=1e-6
+        J_mobile_geo[:3], J_mobile, atol=1e-6
     )
 
-    assert rank == 6
+    test_passed(7)
 
-    print("\nTEST 7 PASSED")
-
-    # Test 8: Mobile end-effector velocity
     print("\nTEST 8: MOBILE END-EFFECTOR VELOCITY")
 
     mobile_velocity = mobile_end_effector_velocity(
@@ -1153,14 +1334,7 @@ if __name__ == "__main__":
         q_dot
     )
 
-    print("\nBase velocity:")
-    print(q_base_dot)
-
-    print("\nLinear velocity (m/s):")
-    print(mobile_velocity)
-
-    print("\nAngular velocity (rad/s):")
-    print(mobile_twist[3:])
+    print("Mobile twist:", mobile_twist)
 
     assert np.allclose(
         mobile_velocity,
@@ -1168,15 +1342,12 @@ if __name__ == "__main__":
         atol=1e-6
     )
 
-    print("\nTEST 8 PASSED")
+    test_passed(8)
 
-    # Test 9: Wheel-to-gripper velocity
     print("\nTEST 9: WHEEL-TO-GRIPPER VELOCITY")
 
     wheel_velocities = np.array([
-        0.0,
-        -4.075414,
-        4.075414
+        0.0, -4.075414, 4.075414
     ])
 
     wheel_twist = wheel_to_end_effector_twist(
@@ -1187,8 +1358,7 @@ if __name__ == "__main__":
     )
 
     base_dot = base_world_velocity(
-        q_base,
-        wheel_velocities
+        q_base, wheel_velocities
     )
 
     expected_twist = mobile_end_effector_twist(
@@ -1198,14 +1368,7 @@ if __name__ == "__main__":
         q_dot
     )
 
-    print("\nWheel velocities (rad/s):")
-    print(wheel_velocities)
-
-    print("\nLinear velocity (m/s):")
-    print(wheel_twist[:3])
-
-    print("\nAngular velocity (rad/s):")
-    print(wheel_twist[3:])
+    print("Wheel twist:", wheel_twist)
 
     assert np.allclose(
         wheel_twist,
@@ -1213,111 +1376,50 @@ if __name__ == "__main__":
         atol=1e-6
     )
 
-    print("\nTEST 9 PASSED")
+    test_passed(9)
 
-    # Test 10: Numerical velocity verification
     print("\nTEST 10: VELOCITY VERIFICATION")
 
-    dt = 1e-6
-
-    q_base_plus = q_base + q_base_dot * dt
-    q_base_minus = q_base - q_base_dot * dt
-
-    q_arm_plus = q_test + q_dot * dt
-    q_arm_minus = q_test - q_dot * dt
-
-    T_plus, _ = mobile_forward_kinematics(
-        q_base_plus,
-        q_arm_plus
+    expected_twist = numerical_twist(
+        q_mobile,
+        q_mobile_dot,
+        lambda config: mobile_transformation(
+            config[:3], config[3:]
+        )
     )
 
-    T_minus, _ = mobile_forward_kinematics(
-        q_base_minus,
-        q_arm_minus
-    )
-
-    T_current, _ = mobile_forward_kinematics(
-        q_base,
-        q_test
-    )
-
-    numerical_velocity = (
-        T_plus[:3, 3] - T_minus[:3, 3]
-    ) / (2 * dt)
-
-    R_dot = (
-        T_plus[:3, :3] - T_minus[:3, :3]
-    ) / (2 * dt)
-
-    S = R_dot @ T_current[:3, :3].T
-
-    S = 0.5 * (S - S.T)
-
-    numerical_angular_velocity = skew_to_vector(S)
-
-    numerical_twist = np.concatenate([
-        numerical_velocity,
-        numerical_angular_velocity
-    ])
-
-    print("\nJacobian twist:")
-    print(mobile_twist)
-
-    print("\nNumerical twist:")
-    print(numerical_twist)
-
-    print("\nLinear velocity error (m/s):")
-    print(np.linalg.norm(
-        mobile_twist[:3] - numerical_twist[:3]
-    ))
-
-    print("\nAngular velocity error (rad/s):")
-    print(np.linalg.norm(
-        mobile_twist[3:] - numerical_twist[3:]
-    ))
+    print("Calculated twist:", mobile_twist)
+    print("Numerical twist:", expected_twist)
 
     assert np.allclose(
         mobile_twist,
-        numerical_twist,
+        expected_twist,
         atol=1e-6
     )
 
-    print("\nTEST 10 PASSED")
+    test_passed(10)
 
-    # Test 11: Width-dependent grasp center Jacobian
     print("\nTEST 11: GRASP CENTER JACOBIAN")
 
-    object_width = 0.040
-
     J_grasp = calculate_jacobian(
-        q_test,
-        gripper_width=object_width
+        q_test, gripper_width=width
     )
 
     offset = (
-        object_width - GRIPPER_CLOSED_WIDTH
+        width - GRIPPER_CLOSED_WIDTH
     ) / 2
 
-    R = end_effector_orientation(q_test)
-
-    # Wrist rotation moves the offset grasp center
-    expected_roll_column = np.cross(
+    expected_roll = np.cross(
         R[:, 0],
         offset * R[:, 1]
     )
 
-    print("\nGrasp center Jacobian:")
+    print("Grasp Jacobian:")
     print(J_grasp)
-
-    print("\nWrist roll column:")
-    print(J_grasp[:, 4])
-
-    print("\nExpected wrist roll column:")
-    print(expected_roll_column)
 
     assert np.allclose(
         J_grasp[:, 4],
-        expected_roll_column,
+        expected_roll,
         atol=1e-6
     )
 
@@ -1327,123 +1429,90 @@ if __name__ == "__main__":
         atol=1e-6
     )
 
-    print("\nTEST 11 PASSED")
+    test_passed(11)
 
-    # Test 12: Gripper opening and closing velocity
     print("\nTEST 12: GRIPPER WIDTH VELOCITY")
-
-    width_dot = 0.020
-
-    zero_arm_velocity = np.zeros(DOF)
 
     opening_velocity = end_effector_velocity(
         HOME,
-        zero_arm_velocity,
-        gripper_width=object_width,
+        np.zeros(DOF),
+        gripper_width=width,
         width_dot=width_dot
-    )
-
-    expected_opening_velocity = np.array([
-        0.0,
-        0.010,
-        0.0
-    ])
-
-    print("\nOpening velocity (m/s):")
-    print(opening_velocity)
-
-    print("\nExpected velocity (m/s):")
-    print(expected_opening_velocity)
-
-    assert np.allclose(
-        opening_velocity,
-        expected_opening_velocity,
-        atol=1e-6
     )
 
     closing_velocity = end_effector_velocity(
         HOME,
-        zero_arm_velocity,
-        gripper_width=object_width,
+        np.zeros(DOF),
+        gripper_width=width,
         width_dot=-width_dot
+    )
+
+    expected_opening = np.array([
+        0.0, 0.010, 0.0
+    ])
+
+    print("Opening velocity:", opening_velocity)
+    print("Closing velocity:", closing_velocity)
+
+    assert np.allclose(
+        opening_velocity,
+        expected_opening,
+        atol=1e-6
     )
 
     assert np.allclose(
         closing_velocity,
-        -expected_opening_velocity,
+        -expected_opening,
         atol=1e-6
     )
 
-    print("\nTEST 12 PASSED")
+    test_passed(12)
 
-    # Test 13: Augmented grasp Jacobians
     print("\nTEST 13: AUGMENTED GRASP JACOBIANS")
 
     J_arm_grasp = calculate_grasp_jacobian(
-        q_test,
-        object_width
+        q_test, width
     )
 
-    J_arm_grasp_geo = (
-        calculate_grasp_geometric_jacobian(
-            q_test,
-            object_width
-        )
+    J_arm_grasp_geo = calculate_grasp_geometric_jacobian(
+        q_test, width
     )
 
     J_mobile_grasp = calculate_mobile_grasp_jacobian(
-        q_base,
-        q_test,
-        object_width
+        q_base, q_test, width
     )
 
     J_mobile_grasp_geo = (
         calculate_mobile_grasp_geometric_jacobian(
-            q_base,
-            q_test,
-            object_width
+            q_base, q_test, width
         )
     )
 
-    print("\nArm grasp Jacobian dimensions:")
-    print(J_arm_grasp.shape)
-
-    print("\nArm grasp geometric Jacobian dimensions:")
-    print(J_arm_grasp_geo.shape)
-
-    print("\nMobile grasp Jacobian dimensions:")
-    print(J_mobile_grasp.shape)
-
-    print("\nMobile grasp geometric Jacobian dimensions:")
-    print(J_mobile_grasp_geo.shape)
+    print("Arm grasp:", J_arm_grasp.shape)
+    print("Arm grasp geometric:", J_arm_grasp_geo.shape)
+    print("Mobile grasp:", J_mobile_grasp.shape)
+    print("Mobile grasp geometric:", J_mobile_grasp_geo.shape)
 
     assert J_arm_grasp.shape == (3, DOF + 1)
 
     assert J_arm_grasp_geo.shape == (6, DOF + 1)
 
-    assert J_mobile_grasp.shape == (
-        3,
-        MOBILE_DOF + 1
-    )
+    assert J_mobile_grasp.shape == (3, MOBILE_DOF + 1)
 
-    assert J_mobile_grasp_geo.shape == (
-        6,
-        MOBILE_DOF + 1
-    )
+    assert J_mobile_grasp_geo.shape == (6, MOBILE_DOF + 1)
 
     assert np.allclose(
-        J_arm_grasp_geo[:3, :],
+        J_arm_grasp_geo[:3],
         J_arm_grasp,
         atol=1e-6
     )
 
     assert np.allclose(
-        J_mobile_grasp_geo[:3, :],
+        J_mobile_grasp_geo[:3],
         J_mobile_grasp,
         atol=1e-6
     )
 
-    # Changing width does not rotate the gripper frame
     assert np.allclose(
         J_arm_grasp_geo[3:, -1],
         np.zeros(3),
@@ -1456,9 +1525,8 @@ if __name__ == "__main__":
         atol=1e-6
     )
 
-    print("\nTEST 13 PASSED")
+    test_passed(13)
 
-    # Test 14: Complete grasp center velocity
     print("\nTEST 14: COMPLETE GRASP CENTER VELOCITY")
 
     grasp_twist = mobile_end_effector_twist(
@@ -1466,19 +1534,34 @@ if __name__ == "__main__":
         q_test,
         q_base_dot,
         q_dot,
-        gripper_width=object_width,
+        gripper_width=width,
         width_dot=width_dot
     )
 
+    complete_configuration = np.concatenate([
+        q_mobile, [width]
+    ])
+
     complete_velocity = np.concatenate([
-        q_base_dot,
-        q_dot,
-        [width_dot]
+        q_mobile_dot, [width_dot]
     ])
 
     expected_twist = (
         J_mobile_grasp_geo @ complete_velocity
     )
+
+    numerical_result = numerical_twist(
+        complete_configuration,
+        complete_velocity,
+        lambda config: mobile_transformation(
+            config[:3],
+            config[3:8],
+            config[8]
+        )
+    )
+
+    print("Calculated twist:", grasp_twist)
+    print("Numerical twist:", numerical_result)
 
     assert np.allclose(
         grasp_twist,
@@ -1486,64 +1569,439 @@ if __name__ == "__main__":
         atol=1e-6
     )
 
-    # Verify simultaneous base, arm and width changes
-    T_plus = mobile_grasp_center_transformation(
-        q_base_plus,
-        q_arm_plus,
-        object_width + width_dot * dt
-    )
-
-    T_minus = mobile_grasp_center_transformation(
-        q_base_minus,
-        q_arm_minus,
-        object_width - width_dot * dt
-    )
-
-    T_current = mobile_grasp_center_transformation(
-        q_base,
-        q_test,
-        object_width
-    )
-
-    numerical_velocity = (
-        T_plus[:3, 3] - T_minus[:3, 3]
-    ) / (2 * dt)
-
-    R_dot = (
-        T_plus[:3, :3] - T_minus[:3, :3]
-    ) / (2 * dt)
-
-    S = R_dot @ T_current[:3, :3].T
-
-    S = 0.5 * (S - S.T)
-
-    numerical_twist = np.concatenate([
-        numerical_velocity,
-        skew_to_vector(S)
-    ])
-
-    print("\nCalculated grasp center twist:")
-    print(grasp_twist)
-
-    print("\nNumerical grasp center twist:")
-    print(numerical_twist)
-
-    print("\nLinear velocity error (m/s):")
-    print(np.linalg.norm(
-        grasp_twist[:3] - numerical_twist[:3]
-    ))
-
-    print("\nAngular velocity error (rad/s):")
-    print(np.linalg.norm(
-        grasp_twist[3:] - numerical_twist[3:]
-    ))
-
     assert np.allclose(
         grasp_twist,
-        numerical_twist,
+        numerical_result,
         atol=1e-6
     )
 
-    print("\nTEST 14 PASSED")
+    test_passed(14)
 
-    print("\nALL 14 JACOBIAN TESTS PASSED")
+    print("\nALL 14 PHYSICAL JACOBIAN TESTS PASSED")
+
+
+# MuJoCo tests
+
+def run_sim_jacobian_tests():
+
+    q_home = SIM_HOME.copy()
+
+    q_test = np.deg2rad([
+        30, 20, -30, 15, 45
+    ])
+
+    q_dot = np.array([
+        0.1, 0.2, 0.1, 0.1, 0.5
+    ])
+
+    q_base = np.array([
+        0.5, 0.3, np.deg2rad(30)
+    ])
+
+    q_base_dot = np.array([
+        0.2, 0.1, 0.3
+    ])
+
+    q_mobile = np.concatenate([
+        q_base, q_test
+    ])
+
+    q_mobile_dot = np.concatenate([
+        q_base_dot, q_dot
+    ])
+
+    print("\nMUJOCO JACOBIAN TESTS")
+
+    print("\nTEST 15: SIMULATION HOME JACOBIAN")
+
+    J_home = calculate_sim_jacobian(q_home)
+
+    expected = np.column_stack([
+        np.cross(
+            SIM_JOINT_AXES[i],
+            SIM_HOME_FINGERTIP - SIM_JOINT_POINTS[i]
+        )
+        for i in range(SIM_DOF)
+    ])
+
+    check_matrix(
+        J_home, (3, SIM_DOF), 3
+    )
+
+    print("Analytical Jacobian:")
+    print(expected)
+
+    assert np.allclose(
+        J_home, expected, atol=1e-6
+    )
+
+    test_passed(15)
+
+    print("\nTEST 16: SIMULATION POSITION JACOBIAN")
+
+    J = calculate_sim_jacobian(q_test)
+
+    check_matrix(J, (3, SIM_DOF), 3)
+
+    test_passed(16)
+
+    print("\nTEST 17: SIMULATION GEOMETRIC JACOBIAN")
+
+    J_geo = calculate_sim_geometric_jacobian(q_test)
+
+    check_matrix(J_geo, (6, SIM_DOF), 5)
+
+    assert np.allclose(
+        J_geo[:3], J, atol=1e-6
+    )
+
+    test_passed(17)
+
+    print("\nTEST 18: SIMULATION WRIST ROLL")
+
+    roll_velocity = np.array([
+        0.0, 0.0, 0.0, 0.0, 1.0
+    ])
+
+    roll_twist = sim_end_effector_twist(
+        q_test, roll_velocity
+    )
+
+    print("Linear velocity:", roll_twist[:3])
+    print("Angular velocity:", roll_twist[3:])
+
+    assert np.linalg.norm(roll_twist[:3]) > 1e-6
+
+    assert np.isclose(
+        np.linalg.norm(roll_twist[3:]),
+        1.0,
+        atol=1e-6
+    )
+
+    test_passed(18)
+
+    print("\nTEST 19: SIMULATION ARM VELOCITY")
+
+    velocity = sim_end_effector_velocity(
+        q_test, q_dot
+    )
+
+    twist = sim_end_effector_twist(
+        q_test, q_dot
+    )
+
+    expected_twist = numerical_twist(
+        q_test,
+        q_dot,
+        sim_arm_transformation
+    )
+
+    print("Calculated twist:", twist)
+    print("Numerical twist:", expected_twist)
+
+    assert np.allclose(
+        velocity,
+        expected_twist[:3],
+        atol=1e-6
+    )
+
+    assert np.allclose(
+        twist, expected_twist, atol=1e-6
+    )
+
+    test_passed(19)
+
+    print("\nTEST 20: SIMULATION MOBILE POSITION JACOBIAN")
+
+    J_mobile = calculate_sim_mobile_jacobian(
+        q_base, q_test
+    )
+
+    check_matrix(
+        J_mobile, (3, SIM_MOBILE_DOF), 3
+    )
+
+    expected_translation = np.array([
+        [1.0, 0.0],
+        [0.0, 1.0],
+        [0.0, 0.0]
+    ])
+
+    assert np.allclose(
+        J_mobile[:, :2],
+        expected_translation,
+        atol=1e-6
+    )
+
+    test_passed(20)
+
+    print("\nTEST 21: SIMULATION MOBILE GEOMETRIC JACOBIAN")
+
+    J_mobile_geo = calculate_sim_mobile_geometric_jacobian(
+        q_base, q_test
+    )
+
+    check_matrix(
+        J_mobile_geo, (6, SIM_MOBILE_DOF), 6
+    )
+
+    assert np.allclose(
+        J_mobile_geo[:3],
+        J_mobile,
+        atol=1e-6
+    )
+
+    test_passed(21)
+
+    print("\nTEST 22: SIMULATION MOBILE VELOCITY")
+
+    mobile_velocity = sim_mobile_end_effector_velocity(
+        q_base,
+        q_test,
+        q_base_dot,
+        q_dot
+    )
+
+    mobile_twist = sim_mobile_end_effector_twist(
+        q_base,
+        q_test,
+        q_base_dot,
+        q_dot
+    )
+
+    expected_twist = numerical_twist(
+        q_mobile,
+        q_mobile_dot,
+        lambda config: sim_mobile_transformation(
+            config[:3], config[3:]
+        )
+    )
+
+    print("Calculated twist:", mobile_twist)
+    print("Numerical twist:", expected_twist)
+
+    assert np.allclose(
+        mobile_velocity,
+        expected_twist[:3],
+        atol=1e-6
+    )
+
+    assert np.allclose(
+        mobile_twist,
+        expected_twist,
+        atol=1e-6
+    )
+
+    test_passed(22)
+
+    print("\nTEST 23: BASE VELOCITY TRANSFORMATION")
+
+    base_test = np.array([
+        0.0, 0.0, np.pi / 2
+    ])
+
+    body_velocity = np.array([
+        0.2, 0.0, 0.3
+    ])
+
+    world_velocity = sim_base_body_to_world_velocity(
+        base_test, body_velocity
+    )
+
+    expected = np.array([
+        0.0, 0.2, 0.3
+    ])
+
+    print("World velocity:", world_velocity)
+
+    assert np.allclose(
+        world_velocity, expected, atol=1e-6
+    )
+
+    body_twist = sim_body_to_end_effector_twist(
+        base_test,
+        q_test,
+        body_velocity,
+        q_dot
+    )
+
+    expected_twist = sim_mobile_end_effector_twist(
+        base_test,
+        q_test,
+        expected,
+        q_dot
+    )
+
+    assert np.allclose(
+        body_twist,
+        expected_twist,
+        atol=1e-6
+    )
+
+    test_passed(23)
+
+    print("\nTEST 24: DAMPED INVERSE JACOBIAN")
+
+    desired_velocity = np.array([
+        0.005, -0.003, 0.004
+    ])
+
+    calculated_q_dot = sim_cartesian_inverse_velocity(
+        q_test,
+        desired_velocity,
+        damping=0.001,
+        max_joint_velocity=1.0,
+        lock_wrist_roll=True
+    )
+
+    recovered_velocity = J @ calculated_q_dot
+
+    velocity_error = np.linalg.norm(
+        desired_velocity - recovered_velocity
+    )
+
+    print("Desired velocity:", desired_velocity)
+    print("Recovered velocity:", recovered_velocity)
+    print("Velocity error (m/s):", velocity_error)
+
+    assert np.isclose(
+        calculated_q_dot[4], 0.0
+    )
+
+    assert velocity_error <= 1e-4
+
+    test_passed(24)
+
+    print("\nTEST 25: SINGULAR JACOBIAN STABILITY")
+
+    J_singular = np.array([
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0]
+    ])
+
+    J_inverse = damped_pseudoinverse(
+        J_singular, damping=0.01
+    )
+
+    print("Damped inverse:")
+    print(J_inverse)
+
+    assert np.all(np.isfinite(J_inverse))
+
+    assert np.linalg.norm(
+        J_inverse, ord=2
+    ) <= 50.0
+
+    test_passed(25)
+
+    print("\nTEST 26: CARTESIAN POSITION CORRECTION")
+
+    target = sim_end_effector_position(q_test)
+
+    q_actual = q_test + np.deg2rad([
+        0.0, 1.5, 1.0, 0.3, 0.0
+    ])
+
+    initial_error = np.linalg.norm(
+        target - sim_end_effector_position(q_actual)
+    )
+
+    q_corrected, error, reached = (
+        sim_cartesian_position_correction(
+            target,
+            q_actual,
+            q_command=q_actual,
+            lock_wrist_roll=True
+        )
+    )
+
+    corrected_error = np.linalg.norm(
+        target - sim_end_effector_position(q_corrected)
+    )
+
+    print("Initial error (mm):", initial_error * 1000)
+    print("Corrected error (mm):", corrected_error * 1000)
+
+    assert corrected_error < initial_error
+
+    assert np.isclose(
+        q_corrected[4], q_actual[4]
+    )
+
+    assert np.all(
+        q_corrected >= SIM_LOWER_LIMITS - 1e-9
+    )
+
+    assert np.all(
+        q_corrected <= SIM_UPPER_LIMITS + 1e-9
+    )
+
+    test_passed(26)
+
+    print("\nTEST 27: ITERATIVE POSITION CORRECTION")
+
+    q_current = q_actual.copy()
+
+    for iteration in range(100):
+
+        q_next, error, reached = (
+            sim_cartesian_position_correction(
+                target,
+                q_current,
+                q_command=q_current,
+                lock_wrist_roll=True
+            )
+        )
+
+        if reached:
+            break
+
+        q_current = q_next
+
+    final_error = np.linalg.norm(
+        target - sim_end_effector_position(q_current)
+    )
+
+    print("Iterations:", iteration + 1)
+    print("Initial error (mm):", initial_error * 1000)
+    print("Final error (mm):", final_error * 1000)
+
+    assert final_error <= 0.001
+
+    test_passed(27)
+
+    print("\nTEST 28: CORRECTION STOP CONDITION")
+
+    q_dot_stop, error, reached = (
+        sim_cartesian_correction_velocity(
+            target, q_test
+        )
+    )
+
+    print("Reached:", reached)
+    print("Joint velocity:", q_dot_stop)
+
+    assert reached
+
+    assert np.allclose(
+        q_dot_stop, np.zeros(SIM_DOF)
+    )
+
+    test_passed(28)
+
+    print("\nALL 14 SIMULATION JACOBIAN TESTS PASSED")
+
+
+if __name__ == "__main__":
+
+    np.set_printoptions(
+        precision=6,
+        suppress=True
+    )
+
+    run_physical_jacobian_tests()
+    run_sim_jacobian_tests()
+
+    print("\nALL 28 NUMERICAL JACOBIAN TESTS PASSED")
+    print("Live MuJoCo feedback validation pending.")

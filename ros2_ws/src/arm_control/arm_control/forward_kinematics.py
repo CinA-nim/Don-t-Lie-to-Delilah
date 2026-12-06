@@ -1,7 +1,8 @@
 import numpy as np
 from .robot_parameters import *
 
-#Arm Forward kinematics using Denavit-Hartenberg convention
+
+# Physical arm forward kinematics
 def forward_kinematics(q, check_limits=False):
 
     q = np.asarray(q, dtype=float)
@@ -12,26 +13,21 @@ def forward_kinematics(q, check_limits=False):
     if not np.all(np.isfinite(q)):
         raise ValueError("Invalid joint angles.")
 
-    # Optional physical joint limit validation
     if check_limits:
-
         if np.any(q < LOWER_LIMITS - 1e-9):
             raise ValueError("Joint angle below lower limit.")
 
         if np.any(q > UPPER_LIMITS + 1e-9):
             raise ValueError("Joint angle above upper limit.")
 
-    # Joint angles in radians
     t2, t3, t4, t5, t6 = q
 
-    # Sine and cosine values
     c2, s2 = np.cos(t2), np.sin(t2)
     c3, s3 = np.cos(t3), np.sin(t3)
     c4, s4 = np.cos(t4), np.sin(t4)
     c5, s5 = np.cos(t5), np.sin(t5)
     c6, s6 = np.cos(t6), np.sin(t6)
 
-    # Transformation from frame 0 to 1
     T01 = np.array([
         [1, 0, 0, L0x],
         [0, 1, 0, 0],
@@ -39,7 +35,6 @@ def forward_kinematics(q, check_limits=False):
         [0, 0, 0, 1]
     ])
 
-    # Transformation from frame 1 to 2
     T12 = np.array([
         [1, 0, 0, L1x],
         [0, 1, 0, 0],
@@ -47,8 +42,6 @@ def forward_kinematics(q, check_limits=False):
         [0, 0, 0, 1]
     ])
 
-    # Transformation from frame 2 to 3
-    # Shoulder pan about local Z-axis
     T23 = np.array([
         [c2, -s2, 0, L2x * c2],
         [s2,  c2, 0, L2x * s2],
@@ -56,8 +49,6 @@ def forward_kinematics(q, check_limits=False):
         [0,    0, 0, 1]
     ])
 
-    # Transformation from frame 3 to 4
-    # Shoulder lift about local Y-axis
     T34 = np.array([
         [c3,  0, s3, -L3x * c3],
         [0,   1, 0,   0],
@@ -65,8 +56,6 @@ def forward_kinematics(q, check_limits=False):
         [0,   0, 0,   1]
     ])
 
-    # Transformation from frame 4 to 5
-    # Elbow flex about local Y-axis
     T45 = np.array([
         [c4,  0, s4, L4z * s4],
         [0,   1, 0,  0],
@@ -74,8 +63,6 @@ def forward_kinematics(q, check_limits=False):
         [0,   0, 0,  1]
     ])
 
-    # Transformation from frame 5 to 6
-    # Wrist flex about local Y-axis
     T56 = np.array([
         [c5,  0, s5,  L5x * c5],
         [0,   1, 0,   0],
@@ -83,7 +70,6 @@ def forward_kinematics(q, check_limits=False):
         [0,   0, 0,   1]
     ])
 
-    # Gripper rotation about local X-axis
     T6g = np.array([
         [1, 0,   0,  Lg],
         [0, c6, -s6, 0],
@@ -91,7 +77,6 @@ def forward_kinematics(q, check_limits=False):
         [0, 0,   0,  1]
     ])
 
-    # Individual transformation matrices
     transforms = [
         T01,
         T12,
@@ -106,7 +91,6 @@ def forward_kinematics(q, check_limits=False):
 
     positions = [T[:3, 3].copy()]
 
-    # Calculate cumulative transformations
     for Ti in transforms:
 
         T = T @ Ti
@@ -116,7 +100,6 @@ def forward_kinematics(q, check_limits=False):
     return T, np.array(positions)
 
 
-# End-effector position relative to base
 def end_effector_position(q):
 
     T, _ = forward_kinematics(q)
@@ -124,7 +107,6 @@ def end_effector_position(q):
     return T[:3, 3]
 
 
-# End-effector orientation relative to base
 def end_effector_orientation(q):
 
     T, _ = forward_kinematics(q)
@@ -132,7 +114,7 @@ def end_effector_orientation(q):
     return T[:3, :3]
 
 
-#Single moving finger grasp center position relative to base
+# Physical gripper center approximation
 def gripper_center_offset(width):
 
     width = float(width)
@@ -152,8 +134,6 @@ def gripper_center_offset(width):
         GRIPPER_OPEN_WIDTH
     )
 
-    # Estimated midpoint shift for one moving finger
-    # Positive Y matches the current URDF approximation
     offset = (width - GRIPPER_CLOSED_WIDTH) / 2
 
     return np.array([
@@ -163,7 +143,6 @@ def gripper_center_offset(width):
     ])
 
 
-# Grasp center transformation relative to base
 def grasp_center_transformation(q, width):
 
     T, _ = forward_kinematics(q)
@@ -177,19 +156,17 @@ def grasp_center_transformation(q, width):
     return T @ T_offset
 
 
-# Grasp center position relative to base
 def grasp_center_position(q, width):
 
     T = grasp_center_transformation(q, width)
 
     return T[:3, 3]
 
-#Omnidirectional wheel kinematics based on the following reference:
+
+# Physical omnidirectional wheel kinematics
 def wheel_kinematic_matrix():
 
     r = WHEEL_RADIUS
-
-    # Distance from base center to wheel center
     L = BASE_RADIUS
 
     angles = np.asarray(
@@ -209,7 +186,6 @@ def wheel_kinematic_matrix():
     if not np.all(np.isfinite(angles)):
         raise ValueError("Invalid wheel angles.")
 
-    # Maps base velocity to wheel velocities
     J = (1 / r) * np.column_stack([
         -np.sin(angles),
          np.cos(angles),
@@ -222,7 +198,6 @@ def wheel_kinematic_matrix():
     return J
 
 
-# Calculate base velocity from wheel velocities
 def base_forward_kinematics(wheel_velocities):
 
     wheel_velocities = np.asarray(
@@ -238,14 +213,13 @@ def base_forward_kinematics(wheel_velocities):
 
     J = wheel_kinematic_matrix()
 
-    # Returns [vx, vy, omega]
     return np.linalg.solve(
         J,
         wheel_velocities
     )
 
 
-# Mobile base transformation matrix
+# Planar mobile base transformation
 def base_transformation(q_base):
 
     q_base = np.asarray(
@@ -264,7 +238,6 @@ def base_transformation(q_base):
     c = np.cos(psi)
     s = np.sin(psi)
 
-    # Pose of frame 0 relative to world frame
     T_W0 = np.array([
         [c, -s, 0, x_b],
         [s,  c, 0, y_b],
@@ -275,7 +248,6 @@ def base_transformation(q_base):
     return T_W0
 
 
-# Base velocity relative to world frame
 def base_world_velocity(q_base, wheel_velocities):
 
     T_W0 = base_transformation(q_base)
@@ -288,25 +260,21 @@ def base_world_velocity(q_base, wheel_velocities):
 
     return R @ local_velocity
 
-#Mobile manipulator forward kinematics
+
+# Physical mobile manipulator
 def mobile_forward_kinematics(q_base, q_arm):
 
-    # Base pose relative to world frame
     T_W0 = base_transformation(q_base)
 
-    # Gripper pose relative to mobile base
     T_0g, positions = forward_kinematics(q_arm)
 
-    # Complete transformation matrix
     T_Wg = T_W0 @ T_0g
 
-    # Convert frame positions to homogeneous coordinates
     positions_h = np.column_stack([
         positions,
         np.ones(len(positions))
     ])
 
-    # Transform frame positions into world coordinates
     world_positions = (
         T_W0 @ positions_h.T
     ).T[:, :3]
@@ -314,7 +282,6 @@ def mobile_forward_kinematics(q_base, q_arm):
     return T_Wg, world_positions
 
 
-# End-effector position relative to world frame
 def mobile_end_effector_position(q_base, q_arm):
 
     T, _ = mobile_forward_kinematics(
@@ -325,7 +292,6 @@ def mobile_end_effector_position(q_base, q_arm):
     return T[:3, 3]
 
 
-# End-effector orientation relative to world frame
 def mobile_end_effector_orientation(q_base, q_arm):
 
     T, _ = mobile_forward_kinematics(
@@ -336,7 +302,6 @@ def mobile_end_effector_orientation(q_base, q_arm):
     return T[:3, :3]
 
 
-# Grasp center transformation relative to world
 def mobile_grasp_center_transformation(
     q_base,
     q_arm,
@@ -353,7 +318,6 @@ def mobile_grasp_center_transformation(
     return T_W0 @ T_0c
 
 
-# Grasp center position relative to world
 def mobile_grasp_center_position(
     q_base,
     q_arm,
@@ -368,45 +332,236 @@ def mobile_grasp_center_position(
 
     return T[:3, 3]
 
-#Forward kinematics tests for the robotic arm and mobile base
+
+# MuJoCo forward kinematics
+def skew_symmetric(v):
+
+    x, y, z = v
+
+    return np.array([
+        [0, -z, y],
+        [z, 0, -x],
+        [-y, x, 0]
+    ])
+
+
+def rotation_matrix(axis, angle):
+
+    axis = np.asarray(axis, dtype=float)
+
+    axis = axis / np.linalg.norm(axis)
+
+    K = skew_symmetric(axis)
+
+    return (
+        np.eye(3)
+        + np.sin(angle) * K
+        + (1 - np.cos(angle)) * (K @ K)
+    )
+
+
+def joint_transformation(point, axis, angle):
+
+    R = rotation_matrix(axis, angle)
+
+    T = np.eye(4)
+
+    T[:3, :3] = R
+    T[:3, 3] = point - R @ point
+
+    return T
+
+
+def sim_home_transformation():
+
+    x_axis = SIM_HOME_FINGER_DIRECTION.copy()
+
+    # Provisional lateral axis
+    y_axis = np.array([0.0, 1.0, 0.0])
+
+    z_axis = np.cross(x_axis, y_axis)
+
+    z_axis /= np.linalg.norm(z_axis)
+
+    y_axis = np.cross(z_axis, x_axis)
+
+    M = np.eye(4)
+
+    M[:3, :3] = np.column_stack([
+        x_axis,
+        y_axis,
+        z_axis
+    ])
+
+    M[:3, 3] = SIM_HOME_FINGERTIP
+
+    return M
+
+
+def sim_forward_kinematics(q, check_limits=False):
+
+    q = np.asarray(q, dtype=float)
+
+    if q.shape != (SIM_DOF,):
+        raise ValueError("Five joint angles are required.")
+
+    if not np.all(np.isfinite(q)):
+        raise ValueError("Invalid joint angles.")
+
+    if check_limits:
+
+        if np.any(q < SIM_LOWER_LIMITS - 1e-9):
+            raise ValueError("Joint angle below simulation limit.")
+
+        if np.any(q > SIM_UPPER_LIMITS + 1e-9):
+            raise ValueError("Joint angle above simulation limit.")
+
+    T = np.eye(4)
+
+    positions = [np.zeros(3)]
+
+    for i in range(SIM_DOF):
+
+        point = SIM_JOINT_POINTS[i]
+
+        axis = SIM_JOINT_AXES[i]
+
+        joint_position = (
+            T[:3, :3] @ point + T[:3, 3]
+        )
+
+        positions.append(joint_position)
+
+        T = T @ joint_transformation(
+            point,
+            axis,
+            q[i]
+        )
+
+    T = T @ sim_home_transformation()
+
+    positions.append(T[:3, 3].copy())
+
+    return T, np.array(positions)
+
+
+def sim_end_effector_position(q):
+
+    T, _ = sim_forward_kinematics(q)
+
+    return T[:3, 3]
+
+
+def sim_end_effector_orientation(q):
+
+    T, _ = sim_forward_kinematics(q)
+
+    return T[:3, :3]
+
+
+def sim_finger_direction(q):
+
+    R = sim_end_effector_orientation(q)
+
+    return R[:, 0]
+
+
+# MuJoCo planar mobile manipulator
+def sim_mobile_forward_kinematics(q_base, q_arm):
+
+    T_W0 = base_transformation(q_base)
+
+    T_0g, positions = sim_forward_kinematics(q_arm)
+
+    T_Wg = T_W0 @ T_0g
+
+    positions_h = np.column_stack([
+        positions,
+        np.ones(len(positions))
+    ])
+
+    world_positions = (
+        T_W0 @ positions_h.T
+    ).T[:, :3]
+
+    return T_Wg, world_positions
+
+
+def sim_mobile_end_effector_position(q_base, q_arm):
+
+    T, _ = sim_mobile_forward_kinematics(
+        q_base,
+        q_arm
+    )
+
+    return T[:3, 3]
+
+
+def sim_mobile_end_effector_orientation(q_base, q_arm):
+
+    T, _ = sim_mobile_forward_kinematics(
+        q_base,
+        q_arm
+    )
+
+    return T[:3, :3]
+
+
+# MuJoCo feedback conversions
+def sim_arm_state_to_radians(arm_state):
+
+    arm_state = np.asarray(arm_state, dtype=float)
+
+    if arm_state.shape != (6,):
+        raise ValueError("Expected six arm state values.")
+
+    if not np.all(np.isfinite(arm_state)):
+        raise ValueError("Invalid arm state.")
+
+    return np.deg2rad(arm_state[:5])
+
+
+def sim_base_pose_to_radians(base_pose):
+
+    base_pose = np.asarray(base_pose, dtype=float)
+
+    if base_pose.shape != (3,):
+        raise ValueError("Expected three base pose values.")
+
+    if not np.all(np.isfinite(base_pose)):
+        raise ValueError("Invalid base pose.")
+
+    q_base = base_pose.copy()
+
+    q_base[2] = np.deg2rad(q_base[2])
+
+    return q_base
+
+
+# Forward kinematics tests
 if __name__ == "__main__":
 
     np.set_printoptions(
         precision=6,
         suppress=True
     )
-    
-    
-    #Test 1: Arm Forward Kinematics
-    print("\nTEST 1: ARM FORWARD KINEMATICS")
 
-    q = HOME.copy()
+    print("\nPHYSICAL ROBOT TESTS")
+
+    print("\nTEST 1: ARM HOME")
 
     T, positions = forward_kinematics(
-        q,
+        HOME,
         check_limits=True
     )
 
     expected_home = np.array([
-        0.272,
-        0.0,
-        0.320
+        0.272, 0.0, 0.320
     ])
 
-    print("\nJoint angles (degrees):")
-    print(np.rad2deg(q))
-
-    print("\nFinal transformation matrix:")
-    print(T)
-
-    print("\nEnd-effector position (m):")
-    print(end_effector_position(q))
-
-    print("\nExpected home position (m):")
-    print(expected_home)
-
-    print("\nFrame positions (m):")
-    print(positions)
+    print("Transformation:\n", T)
+    print("End-effector position:", T[:3, 3])
+    print("Frame positions:\n", positions)
 
     assert np.allclose(
         T[:3, 3],
@@ -418,14 +573,12 @@ if __name__ == "__main__":
         np.eye(3)
     )
 
-    print("\nTEST 1 PASSED")
+    print("TEST 1 PASSED")
 
 
-    #Test 2 Shoulder pan joint angle
     print("\nTEST 2: SHOULDER PAN")
 
     q_pan = HOME.copy()
-
     q_pan[0] = np.deg2rad(90)
 
     T_pan, _ = forward_kinematics(
@@ -434,29 +587,22 @@ if __name__ == "__main__":
     )
 
     expected_pan = np.array([
-        0.167,
-        0.105,
-        0.320
+        0.167, 0.105, 0.320
     ])
 
-    print("\nShoulder pan position (m):")
-    print(T_pan[:3, 3])
-
-    print("\nExpected position (m):")
-    print(expected_pan)
+    print("Position:", T_pan[:3, 3])
 
     assert np.allclose(
         T_pan[:3, 3],
         expected_pan
     )
 
-    print("\nTEST 2 PASSED")
+    print("TEST 2 PASSED")
 
-    #Test 3: Gripper rotation about local X-axis
-    print("\nTEST 3: GRIPPER ROTATION")
+
+    print("\nTEST 3: WRIST ROLL")
 
     q_rotated = HOME.copy()
-
     q_rotated[4] = np.deg2rad(90)
 
     T_rotated, _ = forward_kinematics(
@@ -470,16 +616,8 @@ if __name__ == "__main__":
         [0, 1,  0]
     ])
 
-    print("\nGripper rotation (degrees):")
-    print(np.rad2deg(q_rotated[4]))
+    print("Orientation:\n", T_rotated[:3, :3])
 
-    print("\nGripper orientation:")
-    print(T_rotated[:3, :3])
-
-    print("\nGripper reference position (m):")
-    print(T_rotated[:3, 3])
-
-    # Wrist roll does not change the axial reference
     assert np.allclose(
         T_rotated[:3, 3],
         T[:3, 3]
@@ -490,18 +628,11 @@ if __name__ == "__main__":
         expected_rotation
     )
 
-    print("\nTEST 3 PASSED")
+    print("TEST 3 PASSED")
 
-    #Test 4: Physical joint limits
+
     print("\nTEST 4: PHYSICAL JOINT LIMITS")
 
-    print("\nLower limits (degrees):")
-    print(np.rad2deg(LOWER_LIMITS))
-
-    print("\nUpper limits (degrees):")
-    print(np.rad2deg(UPPER_LIMITS))
-
-    # Verify valid limit configurations
     forward_kinematics(
         LOWER_LIMITS,
         check_limits=True
@@ -512,32 +643,25 @@ if __name__ == "__main__":
         check_limits=True
     )
 
-    # Verify invalid wrist rotation is rejected
     q_invalid = HOME.copy()
-
     q_invalid[4] = 2 * np.pi
 
-    rejected = False
-
     try:
-
         forward_kinematics(
             q_invalid,
             check_limits=True
         )
 
     except ValueError:
+        print("Invalid joint angle rejected.")
 
-        rejected = True
+    else:
+        raise AssertionError("Joint limit validation failed.")
 
-        print("\nInvalid 360-degree wrist rotation rejected.")
+    print("TEST 4 PASSED")
 
-    assert rejected
 
-    print("\nTEST 4 PASSED")
-
-    #Test 5: Single moving finger grasp center position
-    print("\nTEST 5: SINGLE MOVING FINGER")
+    print("\nTEST 5: GRASP CENTER")
 
     closed_center = grasp_center_position(
         HOME,
@@ -549,68 +673,39 @@ if __name__ == "__main__":
         GRIPPER_OPEN_WIDTH
     )
 
-    expected_closed = np.array([
-        0.272,
-        0.0,
-        0.320
-    ])
-
-    expected_open = np.array([
-        0.272,
-        0.074,
-        0.320
-    ])
-
-    print("\nClosed grasp center (m):")
-    print(closed_center)
-
-    print("\nOpen grasp center (m):")
-    print(open_center)
-
-    print("\nGrasp center displacement (m):")
-    print(open_center - closed_center)
-
-    assert np.allclose(
-        closed_center,
-        expected_closed
-    )
-
-    assert np.allclose(
-        open_center,
-        expected_open
-    )
-
-    # Verify that wrist roll rotates the grasp offset
     rotated_center = grasp_center_position(
         q_rotated,
         GRIPPER_OPEN_WIDTH
     )
 
-    expected_rotated_center = np.array([
-        0.272,
-        0.0,
-        0.394
-    ])
+    print("Closed center:", closed_center)
+    print("Open center:", open_center)
+    print("Rotated center:", rotated_center)
 
-    print("\nRotated open grasp center (m):")
-    print(rotated_center)
+    assert np.allclose(
+        closed_center,
+        [0.272, 0.0, 0.320]
+    )
+
+    assert np.allclose(
+        open_center,
+        [0.272, 0.074, 0.320]
+    )
 
     assert np.allclose(
         rotated_center,
-        expected_rotated_center
+        [0.272, 0.0, 0.394]
     )
 
-    print("\nTEST 5 PASSED")
+    print("TEST 5 PASSED")
 
-    #Test 6: Wheel forward kinematics
-    print("\nTEST 6: WHEEL FORWARD KINEMATICS")
+
+    print("\nTEST 6: WHEEL KINEMATICS")
 
     J = wheel_kinematic_matrix()
 
     expected_velocity = np.array([
-        0.2,
-        0.0,
-        0.0
+        0.2, 0.0, 0.0
     ])
 
     wheel_velocities = J @ expected_velocity
@@ -619,25 +714,17 @@ if __name__ == "__main__":
         wheel_velocities
     )
 
-    print("\nWheel kinematic matrix:")
-    print(J)
-
-    print("\nWheel velocities (rad/s):")
-    print(wheel_velocities)
-
-    print("\nBase velocity [vx, vy, omega]:")
-    print(base_velocity)
+    print("Wheel matrix:\n", J)
+    print("Wheel velocities:", wheel_velocities)
+    print("Base velocity:", base_velocity)
 
     assert np.allclose(
         base_velocity,
         expected_velocity
     )
 
-    # Verify independent lateral movement
     expected_lateral = np.array([
-        0.0,
-        0.2,
-        0.0
+        0.0, 0.2, 0.0
     ])
 
     assert np.allclose(
@@ -647,11 +734,8 @@ if __name__ == "__main__":
         expected_lateral
     )
 
-    # Verify independent base rotation
     expected_angular = np.array([
-        0.0,
-        0.0,
-        0.5
+        0.0, 0.0, 0.5
     ])
 
     assert np.allclose(
@@ -661,12 +745,10 @@ if __name__ == "__main__":
         expected_angular
     )
 
-    print("\nTEST 6 PASSED")
+    print("TEST 6 PASSED")
 
-  
-    #Test 7: Mobile base transformation
 
-    print("\nTEST 7: MOBILE BASE TRANSFORMATION")
+    print("\nTEST 7: BASE TRANSFORMATION")
 
     q_base = np.array([
         0.5,
@@ -676,8 +758,7 @@ if __name__ == "__main__":
 
     T_W0 = base_transformation(q_base)
 
-    print("\nBase transformation matrix:")
-    print(T_W0)
+    print("Base transformation:\n", T_W0)
 
     assert np.allclose(
         T_W0[:3, 3],
@@ -689,11 +770,10 @@ if __name__ == "__main__":
         np.eye(3)
     )
 
-    print("\nTEST 7 PASSED")
+    print("TEST 7 PASSED")
 
-    #Test 8 complete mobile manipulator forward kinematics
 
-    print("\nTEST 8: COMPLETE MOBILE MANIPULATOR")
+    print("\nTEST 8: MOBILE MANIPULATOR")
 
     T_Wg, world_positions = (
         mobile_forward_kinematics(
@@ -708,17 +788,9 @@ if __name__ == "__main__":
         0.320
     ])
 
-    print("\nComplete transformation matrix:")
-    print(T_Wg)
-
-    print("\nGripper world position (m):")
-    print(T_Wg[:3, 3])
-
-    print("\nExpected world position (m):")
-    print(expected_world)
-
-    print("\nWorld frame positions (m):")
-    print(world_positions)
+    print("World transformation:\n", T_Wg)
+    print("World position:", T_Wg[:3, 3])
+    print("World frame positions:\n", world_positions)
 
     assert np.allclose(
         T_Wg,
@@ -740,10 +812,8 @@ if __name__ == "__main__":
         T
     )
 
-    print("\nTEST 8 PASSED")
+    print("TEST 8 PASSED")
 
-
-    #Test 9: Base world velocity
 
     print("\nTEST 9: BASE WORLD VELOCITY")
 
@@ -758,17 +828,15 @@ if __name__ == "__main__":
         0.0
     ])
 
-    print("\nBase world velocity:")
-    print(world_velocity)
+    print("World velocity:", world_velocity)
 
     assert np.allclose(
         world_velocity,
         expected_world_velocity
     )
 
-    print("\nTEST 9 PASSED")
+    print("TEST 9 PASSED")
 
-    #Test 10 Mobile grasp center position
 
     print("\nTEST 10: MOBILE GRASP CENTER")
 
@@ -790,17 +858,251 @@ if __name__ == "__main__":
         0.320
     ])
 
-    print("\nMobile grasp center (m):")
-    print(world_grasp)
-
-    print("\nExpected mobile grasp center (m):")
-    print(expected_world_grasp)
+    print("World grasp center:", world_grasp)
 
     assert np.allclose(
         world_grasp,
         expected_world_grasp
     )
 
-    print("\nTEST 10 PASSED")
+    print("TEST 10 PASSED")
 
-    print("\nALL 10 FORWARD KINEMATICS TESTS PASSED")
+    print("\nALL 10 PHYSICAL FK TESTS PASSED")
+
+
+    print("\nMUJOCO SIMULATION TESTS")
+
+    print("\nTEST 11: SIMULATION HOME")
+
+    T_sim, sim_positions = sim_forward_kinematics(
+        SIM_HOME,
+        check_limits=True
+    )
+
+    print("Transformation:\n", T_sim)
+    print("Fingertip:", T_sim[:3, 3])
+    print("Joint positions:\n", sim_positions)
+
+    assert np.allclose(
+        T_sim[:3, 3],
+        SIM_HOME_FINGERTIP
+    )
+
+    assert np.allclose(
+        T_sim[:3, 0],
+        SIM_HOME_FINGER_DIRECTION
+    )
+
+    print("TEST 11 PASSED")
+
+
+    print("\nTEST 12: SIMULATION SHOULDER PAN")
+
+    q_sim_pan = np.deg2rad([
+        90, 0, 0, 0, 0
+    ])
+
+    sim_pan = sim_end_effector_position(
+        q_sim_pan
+    )
+
+    expected_sim_pan = np.array([
+        0.07195,
+        -0.34542,
+        0.31039
+    ])
+
+    print("Calculated:", sim_pan)
+    print("Expected:", expected_sim_pan)
+
+    assert np.allclose(
+        sim_pan,
+        expected_sim_pan
+    )
+
+    print("TEST 12 PASSED")
+
+
+    print("\nTEST 13: SIMULATION WRIST ROLL")
+
+    q_sim_roll = np.deg2rad([
+        0, 0, 0, 0, 90
+    ])
+
+    sim_roll = sim_end_effector_position(
+        q_sim_roll
+    )
+
+    sim_direction = sim_finger_direction(
+        q_sim_roll
+    )
+
+    print("Fingertip:", sim_roll)
+    print("Finger direction:", sim_direction)
+
+    assert np.allclose(
+        sim_direction,
+        SIM_HOME_FINGER_DIRECTION
+    )
+
+    print("TEST 13 PASSED")
+
+
+    print("\nTEST 14: SIMULATION ROTATION MATRIX")
+
+    q_sim = np.deg2rad([
+        40, 20, -30, 50, 30
+    ])
+
+    R_sim = sim_end_effector_orientation(
+        q_sim
+    )
+
+    print("Rotation matrix:\n", R_sim)
+
+    assert np.allclose(
+        R_sim.T @ R_sim,
+        np.eye(3)
+    )
+
+    assert np.isclose(
+        np.linalg.det(R_sim),
+        1.0
+    )
+
+    print("TEST 14 PASSED")
+
+
+    print("\nTEST 15: SIMULATION JOINT LIMITS")
+
+    sim_forward_kinematics(
+        SIM_LOWER_LIMITS,
+        check_limits=True
+    )
+
+    sim_forward_kinematics(
+        SIM_UPPER_LIMITS,
+        check_limits=True
+    )
+
+    try:
+        sim_forward_kinematics(
+            np.deg2rad([180, 0, 0, 0, 0]),
+            check_limits=True
+        )
+
+    except ValueError:
+        print("Invalid simulation angle rejected.")
+
+    else:
+        raise AssertionError("Simulation limit validation failed.")
+
+    print("TEST 15 PASSED")
+
+
+    print("\nTEST 16: SIMULATION MOBILE FK")
+
+    T_sim_mobile, _ = sim_mobile_forward_kinematics(
+        q_base,
+        SIM_HOME
+    )
+
+    expected_sim_mobile = (
+        base_transformation(q_base)
+        @ sim_home_transformation()
+    )
+
+    print("World fingertip:", T_sim_mobile[:3, 3])
+
+    assert np.allclose(
+        T_sim_mobile,
+        expected_sim_mobile
+    )
+
+    print("TEST 16 PASSED")
+
+
+    print("\nTEST 17: ARM STATE CONVERSION")
+
+    arm_state = [
+        90, 0, 0, 0, 0, 50
+    ]
+
+    q_converted = sim_arm_state_to_radians(
+        arm_state
+    )
+
+    print("Joint angles:", q_converted)
+
+    assert np.allclose(
+        q_converted,
+        [np.pi / 2, 0, 0, 0, 0]
+    )
+
+    print("TEST 17 PASSED")
+
+
+    print("\nTEST 18: BASE POSE CONVERSION")
+
+    base_pose = [
+        0.5, 0.3, 90
+    ]
+
+    base_converted = sim_base_pose_to_radians(
+        base_pose
+    )
+
+    print("Base pose:", base_converted)
+
+    assert np.allclose(
+        base_converted,
+        [0.5, 0.3, np.pi / 2]
+    )
+
+    print("TEST 18 PASSED")
+
+    print("\nALL 8 SIMULATION NUMERICAL TESTS PASSED")
+
+
+    print("\nPREVIOUS MUJOCO FEEDBACK COMPARISON")
+
+    arm_state = [
+        -0.007427347269959526,
+        1.2058361364009187,
+        1.0528588933428011,
+        0.27259146267526546,
+        0.008785320390870766,
+        49.98179781837041
+    ]
+
+    q_feedback = sim_arm_state_to_radians(
+        arm_state
+    )
+
+    calculated = sim_end_effector_position(
+        q_feedback
+    )
+
+    measured = np.array([
+        0.4171864091259558,
+        0.00484338008428968,
+        0.29745369542057337
+    ])
+
+    error = np.linalg.norm(
+        calculated - measured
+    )
+
+    print("Calculated fingertip:", calculated)
+    print("Measured fingertip:", measured)
+    print("Position error:", error, "m")
+    print("Position error:", error * 1000, "mm")
+
+    if error <= TOLERANCE:
+        print("Previous feedback comparison passed.")
+
+    else:
+        print("Live feedback verification required.")
+
+    print("\nALL 18 NUMERICAL FK TESTS PASSED")
+    print("Live MuJoCo validation still pending.")

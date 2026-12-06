@@ -181,3 +181,136 @@ BASE_UPPER_LIMITS = np.array([
 
 # Default gripper rotation (rad)
 DEFAULT_GRIPPER_ROTATION = 0.0
+
+# MuJoCo simulation parameters
+
+SIM_DOF = 5
+
+SIM_JOINT_NAMES = [
+    "shoulder_pan",
+    "shoulder_lift",
+    "elbow_flex",
+    "wrist_flex",
+    "wrist_roll"
+]
+
+SIM_JOINT_POINTS = np.array([
+    [0.06715, 0.00000, 0.08445],
+    [0.09775, -0.01830, 0.13665],
+    [0.11583, -0.01680, 0.25123],
+    [0.24876, -0.01530, 0.27995],
+    [0.30778, 0.00480, 0.29577]
+])
+
+SIM_JOINT_AXES = np.array([
+    [0.0, 0.0, -1.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [-0.96593, 0.0, -0.25882]
+])
+
+SIM_JOINT_AXES /= np.linalg.norm(
+    SIM_JOINT_AXES, axis=1, keepdims=True
+)
+
+# Simulation home configuration
+
+SIM_HOME = np.zeros(SIM_DOF)
+
+SIM_HOME_FINGERTIP = np.array([
+    0.41257, 0.00480, 0.31039
+])
+
+SIM_HOME_FINGER_DIRECTION = np.array([
+    0.96593, 0.0, 0.25882
+])
+
+SIM_HOME_FINGER_DIRECTION /= np.linalg.norm(
+    SIM_HOME_FINGER_DIRECTION
+)
+
+# Simulation joint limits
+
+SIM_LOWER_LIMITS = np.deg2rad([
+    -115.0,
+    -100.0,
+    -90.0,
+    -100.0,
+    -100.0
+])
+
+SIM_UPPER_LIMITS = np.deg2rad([
+    115.0,
+    90.0,
+    95.0,
+    100.0,
+    160.0
+])
+
+# Simulation mobile base
+
+SIM_NUM_WHEELS = 3
+SIM_WHEEL_RADIUS = 0.0628
+SIM_WHEEL_DIAMETER = 2 * SIM_WHEEL_RADIUS
+
+SIM_BASE_HOME = np.zeros(3)
+
+SIM_MOBILE_DOF = SIM_DOF + 3
+
+SIM_MOBILE_HOME = np.concatenate([
+    SIM_BASE_HOME,
+    SIM_HOME
+])
+
+SIM_MAX_WHEEL_VELOCITY = (
+    3000.0 * 2.0 * np.pi / 4096.0
+)
+
+SIM_MAX_ARM_VELOCITY = np.deg2rad(180.0)
+
+SIM_CONTROL_DT = 0.02
+
+# Simulation rotational gripper
+
+SIM_GRIPPER_MOVING_FINGERS = 1
+
+SIM_JAW_CLOSED_ANGLE = -0.174533
+SIM_JAW_OPEN_ANGLE = 1.745329
+
+SIM_JAW_ANGLE_RANGE = (
+    SIM_JAW_OPEN_ANGLE - SIM_JAW_CLOSED_ANGLE
+)
+
+SIM_GRIPPER_CLOSED_PERCENT = 0.0
+SIM_GRIPPER_OPEN_PERCENT = 100.0
+SIM_GRIPPER_HOME_PERCENT = 50.0
+
+SIM_GRIPPER_STIFFNESS = 20.0
+SIM_GRIPPER_MAX_TORQUE = 0.5
+
+# Sites in the fixed jaw frame
+
+SIM_GRIPPER_SITE = np.array([
+    0.008, 0.0, 0.090
+])
+
+SIM_FINGERTIP_SITE = np.array([
+    -0.013, 0.0, 0.105
+])
+
+# Simulation ROS 2 topics
+
+SIM_ARM_COMMAND_TOPIC = "/arm_commands"
+SIM_ARM_STATE_TOPIC = "/arm_state"
+
+SIM_BASE_COMMAND_TOPIC = "/base_commands"
+SIM_BASE_POSE_TOPIC = "/base_pose"
+
+SIM_FINGERTIP_TOPIC = "/true_fingertip"
+SIM_FK_POSE_TOPIC = "/fk_pose"
+
+SIM_CAMERA_TOPIC = "/camera/image"
+
+SIM_BASE_FRAME = "base"
+SIM_BASE_COMMAND_TIMEOUT = 0.5
