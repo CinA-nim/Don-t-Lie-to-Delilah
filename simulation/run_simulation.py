@@ -11,11 +11,12 @@ from kinematics.forward_kinematics import (
 
 
 def main():
+
     parser = argparse.ArgumentParser()
 
     parser.add_argument(
         "--object",
-        default="sunflower"
+        default="tissues"
     )
 
     parser.add_argument(
@@ -36,14 +37,19 @@ def main():
         seed=args.seed
     )
 
+    success = False
+
     try:
+
         name = robot.aliases.get(
             args.object,
             args.object
         )
 
         if name not in robot.objects:
-            raise ValueError("Unknown target object")
+            raise ValueError(
+                f"Unknown target: {name}"
+            )
 
         q = robot.joint_angles()
 
@@ -57,17 +63,16 @@ def main():
             - robot.grasp_position()
         )
 
+        print("\n===== DELILAH SIMULATION =====")
         print("Target:", name)
-        print("FK error:", fk_error, "m")
-        print("TCP error:", tcp_error, "m")
+        print("Seed:", args.seed)
+        print("FK error (mm):", fk_error * 1000)
+        print("TCP error (mm):", tcp_error * 1000)
 
         if fk_error > 0.003 or tcp_error > 0.003:
             raise RuntimeError(
-                "Kinematic calibration must be corrected "
-                "before executing motion"
+                "Kinematic calibration error"
             )
-
-        robot.settle(1.0)
 
         controller = PickAndPlace(
             robot,
@@ -79,15 +84,28 @@ def main():
             robot.objects[name]
         )
 
-        print("Delivery successful:", success)
+        print("\nDelivery successful:", success)
 
         if args.view:
+
+            print("Close the viewer to exit.")
+
             while robot.sim.viewer_is_open():
                 robot.step(realtime=True)
 
+    except KeyboardInterrupt:
+
+        print("\nSimulation stopped.")
+
     finally:
+
         robot.close()
+
+    return success
 
 
 if __name__ == "__main__":
-    main()
+
+    raise SystemExit(
+        0 if main() else 1
+    )
