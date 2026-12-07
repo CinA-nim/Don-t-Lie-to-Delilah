@@ -1,0 +1,11 @@
+name: delilah-sim
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - numpy
+      - scipy
+      - PyYAML
+      - mujoco

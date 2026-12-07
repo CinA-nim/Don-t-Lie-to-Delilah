@@ -1,9 +1,4 @@
-
-# ROS 2 generated files
-ros2_ws/build/
-ros2_ws/install/
-ros2_ws/log/
-
-# Python generated files
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
+venv/

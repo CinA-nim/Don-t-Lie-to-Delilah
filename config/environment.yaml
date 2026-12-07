@@ -1,0 +1,27 @@
+simulation:
+  seed: 42
+  fixed_base: true
+  control_dt: 0.02
+  support_z_world: 0.0
+
+placement:
+  x_range: [0.25, 0.34]
+  y_range: [-0.12, 0.12]
+  minimum_separation: 0.025
+  random_yaw: true
+
+tray:
+  center_world: [0.15, 0.30]
+  length: 0.25
+  width: 0.20
+  wall_height: 0.02
+  wall_thickness: 0.003
+  bottom_thickness: 0.003
+
+motion:
+  approach_distance: 0.07
+  lift_distance: 0.08
+  release_clearance: 0.025
+  minimum_duration: 2.0
+  settle_time: 1.0
+  gripper_time: 2.0
